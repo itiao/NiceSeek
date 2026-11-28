@@ -41,10 +41,12 @@ import io.github.plaza.designsys.image.LongLivedImageCacheStrategy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -75,8 +77,13 @@ open class NodysseyApp :
                 .setWorkerFactory(NodysseyWorkerFactory({ container }))
                 .build()
 
-    /** Lives as long as the process; the launch update check and the settings watcher below use it. */
+    /** Lives as long as the process; application-level work and settings subscribers use it. */
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** One DataStore mapping shared by Android shell consumers for the life of this process. */
+    private val applicationSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        container.settingsRepository.settings.shareIn(applicationScope, SharingStarted.Eagerly, replay = 1)
+    }
 
     internal val webViewProxy by lazy { AppWebViewProxy(applicationScope, container.proxySettings) }
 
@@ -110,6 +117,7 @@ open class NodysseyApp :
             ),
         )
         enableDebugStrictMode()
+        val settings = applicationSettings
 
         NotificationChannels.ensure(this)
         applicationScope.launch {
@@ -128,7 +136,7 @@ open class NodysseyApp :
         // outlive the caller means doing it against an environment that may already be gone.
         val updates = container.appUpdateRepository
         applicationScope.launch {
-            if (container.settingsRepository.settings.first().updateCheckOnLaunch) {
+            if (settings.first().updateCheckOnLaunch) {
                 updates.checkOnLaunch()
             }
         }
@@ -146,7 +154,7 @@ open class NodysseyApp :
         // The scheduler follows the settings SSOT rather than being poked from the settings screen,
         // so the schedule is correct even when a setting changes without that screen ever opening.
         applicationScope.launch {
-            container.settingsRepository.settings
+            settings
                 .map(NotificationPollScheduler::specOf)
                 .distinctUntilChanged()
                 .collect { spec -> NotificationPollScheduler.sync(this@NodysseyApp, spec) }
@@ -154,7 +162,7 @@ open class NodysseyApp :
         // The image loader's fade, for the same reason and by the same route: it is a process-level
         // object that cannot read the setting itself. See [EinkAwareCrossfade].
         applicationScope.launch {
-            container.settingsRepository.settings
+            settings
                 .map { it.einkMode }
                 .distinctUntilChanged()
                 .collect { eink -> EinkAwareCrossfade.crossfading = !eink }
@@ -216,7 +224,7 @@ open class NodysseyApp :
                         // The interceptor is handed both rather than asking: which key means
                         // 仅 Wi-Fi 加载图片 is a settings question and what counts as Wi-Fi is the
                         // platform's, and it is testable without either.
-                        imagesOnWifiOnly = container.settingsRepository.settings.map { it.imagesOnWifiOnly },
+                        imagesOnWifiOnly = applicationSettings.map { it.imagesOnWifiOnly },
                         hasUnmeteredNetwork = context::hasValidatedUnmeteredNetwork,
                     ),
                 )
