@@ -1733,6 +1733,8 @@
     <string name="post_floor_position">Reading floor %1$d. Tap to jump.</string>
     <string name="post_reading_original">Original post</string>
     <string name="post_reading_original_position">Reading the original post. Tap to jump.</string>
+    <string name="post_reading_android_main_post">Main post</string>
+    <string name="post_reading_android_main_post_description">Main post. Tap to return to it; long-press to choose a floor.</string>
     <string name="post_floor_jump">Jump to floor</string>
     <string name="post_floor_entry">Floor number</string>
     <string name="post_loading_earlier">Loading earlier replies…</string>
@@ -1794,6 +1796,7 @@
     <string name="messages_draft_preview">[Draft] %1$s</string>
     <string name="messages_pending_preview">[Unsent] A message has not been sent successfully</string>
     <string name="mail_title">NodeSeek Mail</string>
+    <string name="profile_tile_mail_seek">Seek Mail</string>
     <string name="mail_entry_hint">Inbox, mailbox switching and email reading</string>
     <string name="mail_connect_title">Bring your inbox here</string>
     <string name="mail_connect_hint">Sign in with NodeSeek on the mail website, create an API Key, and paste it below. Connect once to read your mail here.</string>

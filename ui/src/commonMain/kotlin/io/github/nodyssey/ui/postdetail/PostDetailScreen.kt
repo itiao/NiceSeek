@@ -125,6 +125,7 @@ import io.github.nodyssey.model.countOf
 import io.github.nodyssey.model.hasSpent
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.BottomPullToRefreshBox
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.NodeSeekIcons
 import io.github.nodyssey.ui.common.PlazaSheet
@@ -187,6 +188,7 @@ import io.github.nodyssey.ui.resources.post_edit_action
 import io.github.nodyssey.ui.resources.post_edited
 import io.github.nodyssey.ui.resources.post_edited_at
 import io.github.nodyssey.ui.resources.post_floor_actions
+import io.github.nodyssey.ui.resources.post_floor_jump
 import io.github.nodyssey.ui.resources.post_floor_number
 import io.github.nodyssey.ui.resources.post_link_copied
 import io.github.nodyssey.ui.resources.post_loading_earlier
@@ -197,6 +199,7 @@ import io.github.nodyssey.ui.resources.post_pin_action
 import io.github.nodyssey.ui.resources.post_pin_body
 import io.github.nodyssey.ui.resources.post_pin_confirm
 import io.github.nodyssey.ui.resources.post_pin_success
+import io.github.nodyssey.ui.resources.post_quote_action
 import io.github.nodyssey.ui.resources.post_quote_floor
 import io.github.nodyssey.ui.resources.post_reaction_chicken
 import io.github.nodyssey.ui.resources.post_reaction_cost
@@ -485,6 +488,7 @@ fun PostDetailScreen(
     shareImage: (suspend (ImageBitmap, String?) -> Boolean)? = null,
     lotteryContent: @Composable () -> Unit = {},
 ) {
+    val restoredAndroidControls = LocalRestoredAndroidControls.current
     val listState = rememberLazyListState()
     val readingControlsHeight = if (state.hasContent && !replyOpen) bottomBarClearance() else 0.dp
     val pullToRefreshState = rememberPullToRefreshState()
@@ -802,6 +806,7 @@ fun PostDetailScreen(
                         collected = state.collected,
                         collectPending = state.collectPending,
                         onCollect = { if (state.isSignedIn) onCollect() else onSignIn() },
+                        onFloorJump = { showPageSheet = true }.takeIf { restoredAndroidControls && state.hasContent },
                         pageColor = pageColor,
                         contentUnderBar = !atListTop,
                     )
@@ -966,6 +971,7 @@ fun PostDetailScreen(
                     currentFloor = displayedFloor,
                     lastFloor = lastFloor,
                     onJump = { showPageSheet = true },
+                    onReturnToMainPost = { jumpToFloor("#0") },
                     onReply = { onReply(null) },
                     visible = state.hasContent && !replyOpen,
                     bottomInset = bottomInset,
@@ -1180,6 +1186,7 @@ private fun DetailTopBar(
     collected: Boolean?,
     collectPending: Boolean,
     onCollect: () -> Unit,
+    onFloorJump: (() -> Unit)? = null,
     pageColor: Color,
     /** Whether the thread has scrolled under the bar: UIKit's bars stay clear at the scroll edge. */
     contentUnderBar: Boolean = true,
@@ -1188,6 +1195,7 @@ private fun DetailTopBar(
     val shareText = rememberShareText()
     val copy = rememberClipboardCopy()
     val openOriginalPostLabel = stringResource(Res.string.post_open_original)
+    val jumpToFloorLabel = stringResource(Res.string.post_floor_jump)
     val linkCopied = stringResource(Res.string.post_link_copied)
     val shareLabel = stringResource(Res.string.action_share)
     val layers = LocalPlazaLayers.current
@@ -1196,6 +1204,7 @@ private fun DetailTopBar(
 
     val nativeMenu = buildList {
         onOriginal?.let { add(GlassMenuAction(openOriginalPostLabel, it, symbol = "arrow.up.to.line")) }
+        onFloorJump?.let { add(GlassMenuAction(jumpToFloorLabel, it, symbol = "list.number")) }
         collected?.let { saved ->
             add(
                 GlassMenuAction(
@@ -1367,6 +1376,15 @@ private fun DetailTopBar(
                                                 },
                                             )
                                         }
+                                        onFloorJump?.let { jump ->
+                                            DropdownMenuItem(
+                                                text = { Text(jumpToFloorLabel) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    jump()
+                                                },
+                                            )
+                                        }
                                         collected?.let { saved ->
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(if (saved) Res.string.post_collected_action else Res.string.post_collect_action)) },
@@ -1524,10 +1542,11 @@ private fun ThreadList(
             val onReply = body?.takeUnless { it.isMine }?.toFloorReference()?.let { target ->
                 { onReplyToFloor(target) }
             }
+            val onQuote = body?.toFloorReference()?.let { target -> { onQuoteFloor(target) } }
             val onMore = body?.let {
                 {
                     onOpenFloorActions(
-                        FloorActions(it, onReply = onReply, onQuote = null, onEdit = onEdit, postTitle = state.title),
+                        FloorActions(it, onReply = onReply, onQuote = onQuote, onEdit = onEdit, postTitle = state.title),
                     )
                 }
             }
@@ -1550,6 +1569,7 @@ private fun ThreadList(
                     onReact = { action -> body?.let { onReact(it, action) } },
                     onAuthorClick = onAuthorClick,
                     onReply = onReply,
+                    onQuote = onQuote,
                     onMore = onMore,
                     collected = state.collected,
                     collectionCount = state.collectionCount,
@@ -1580,6 +1600,7 @@ private fun ThreadList(
                     onReact = { action -> body?.let { onReact(it, action) } },
                     onAuthorClick = onAuthorClick,
                     onReply = onReply,
+                    onQuote = onQuote,
                     onMore = onMore,
                     collected = state.collected,
                     collectionCount = state.collectionCount,
@@ -1636,7 +1657,7 @@ private fun ThreadList(
                 }
             // 回复 gives way to 编辑 on this account's own floor, which is what the site does.
             val onReply = { onReplyToFloor(comment.toFloorReference()) }.takeIf { onEdit == null }
-            val onQuote = { comment.toFloorReference()?.let(onQuoteFloor) ?: Unit }
+            val onQuote = comment.toFloorReference()?.let { target -> { onQuoteFloor(target) } }
             // Inside this floor's own item rather than an item of its own, so every index helper
             // below that mirrors the list's order stays one comment, one row.
             if (state.startsNewReplies(index)) NewRepliesDivider()
@@ -1653,6 +1674,7 @@ private fun ThreadList(
                         pendingReaction = state.pendingReactionFor(comment),
                         onReact = { action -> onReact(comment, action) },
                         onReply = onReply,
+                        onQuote = onQuote,
                         onEdit = onEdit,
                         onMore = { onOpenFloorActions(FloorActions(comment, onReply, onQuote, onEdit)) },
                         onAuthorClick = onAuthorClick,
@@ -1677,6 +1699,7 @@ private fun ThreadList(
                             pendingReaction = state.pendingReactionFor(comment),
                             onReact = { action -> onReact(comment, action) },
                             onReply = onReply,
+                            onQuote = onQuote,
                             onEdit = onEdit,
                             showDivider = state.postReplyStyle == PostReplyStyle.FLAT && index < state.comments.lastIndex,
                             onMore = { onOpenFloorActions(FloorActions(comment, onReply, onQuote, onEdit)) },
@@ -1975,6 +1998,7 @@ private fun ThreadOpeningPost(
     showAuthorAccountInfo: Boolean = true,
     /** 通栏 lets the opening post run to the screen edges; 轻卡片 keeps it on its card. */
     replyStyle: PostReplyStyle = PostReplyStyle.CARDS,
+    onQuote: (() -> Unit)? = null,
 ) {
     // [BlockAware]'s job, done here rather than around this composable: a wrapper that swapped the
     // whole opening post out would take the shared elements with it, which is the thing this
@@ -2096,6 +2120,7 @@ private fun ThreadOpeningPost(
                 collectPending = collectPending,
                 onCollect = onCollect,
                 onReply = onReply,
+                onQuote = onQuote,
                 onMore = onMore,
                 modifier = Modifier.floorLongPress(longPress),
             )
@@ -2139,8 +2164,9 @@ private fun OriginalOpeningPost(
     onTitleBottom: (Int) -> Unit = {},
     /** A retained body belongs to page 1; it must never be repeated above a later-page window. */
     showOpeningPost: Boolean = true,
+    onQuote: (() -> Unit)? = null,
 ) {
-    // See [ThreadOpeningPost] on why the blocked state is handled inside the shared card rather
+    // See [ThreadOpeningPost] on why the blocked state is handled inside this composable rather
     // than by wrapping this composable: the title and its shared elements must stay put.
     var revealedHere by rememberSaveable(body?.commentId) { mutableStateOf(false) }
     val blocked = body != null && body.isBlocked && !showBlockedContent && !revealedHere
@@ -2250,6 +2276,7 @@ private fun OriginalOpeningPost(
             collectPending = collectPending,
             onCollect = onCollect,
             onReply = onReply,
+            onQuote = onQuote,
             onMore = onMore,
             modifier = Modifier.floorLongPress(longPress),
         )
@@ -2425,6 +2452,7 @@ private fun CommentRow(
     onReact: (ReactionAction) -> Unit,
     /** Null on this account's own floor, where [onEdit] takes its place. */
     onReply: (() -> Unit)?,
+    onQuote: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     showDivider: Boolean = true,
     onMore: () -> Unit,
@@ -2494,6 +2522,7 @@ private fun CommentRow(
             pending = pendingReaction,
             onReact = onReact,
             onReply = onReply,
+            onQuote = onQuote,
             onEdit = onEdit,
             onMore = onMore,
             modifier = Modifier.floorLongPress(onMore),
@@ -2528,6 +2557,7 @@ private fun OriginalCommentRow(
     onAuthorClick: (Long) -> Unit,
     voteContent: @Composable (Long) -> Unit,
     stardustContent: (@Composable (RichNode.StardustReceive) -> Unit)?,
+    onQuote: (() -> Unit)?,
     highlighted: Boolean,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -2605,6 +2635,7 @@ private fun OriginalCommentRow(
                     pending = pendingReaction,
                     onReact = onReact,
                     onReply = onReply,
+                    onQuote = onQuote,
                     onEdit = onEdit,
                     onMore = onMore,
                     modifier = Modifier.floorLongPress(onMore),
@@ -2627,10 +2658,24 @@ private fun OriginalCommentFoot(
     pending: ReactionAction?,
     onReact: (ReactionAction) -> Unit,
     onReply: (() -> Unit)?,
+    onQuote: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalRestoredAndroidControls.current) {
+        RestoredFloorActions(
+            reactions = reactions,
+            pending = pending,
+            onReact = onReact,
+            onQuote = onQuote,
+            onReply = onReply,
+            onEdit = onEdit,
+            onMore = null,
+            modifier = modifier,
+        )
+        return
+    }
     // The official row is 30dp tall; Material's 48dp minimum touch target would put the gap back
     // between the body and the divider that this style is meant to remove.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
@@ -2800,9 +2845,28 @@ private fun OpeningPostActions(
     collectPending: Boolean,
     onCollect: () -> Unit,
     onReply: (() -> Unit)?,
+    onQuote: (() -> Unit)?,
     onMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalRestoredAndroidControls.current) {
+        RestoredFloorActions(
+            reactions = reactions,
+            pending = pending,
+            onReact = onReact,
+            onQuote = onQuote,
+            onReply = null,
+            onEdit = null,
+            onMore = onMore,
+            collected = collected,
+            collectionCount = collectionCount,
+            collectPending = collectPending,
+            onCollect = onCollect,
+            showMore = true,
+            modifier = modifier,
+        )
+        return
+    }
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End),
@@ -2842,9 +2906,28 @@ private fun OriginalOpeningActions(
     collectPending: Boolean,
     onCollect: () -> Unit,
     onReply: (() -> Unit)?,
+    onQuote: (() -> Unit)?,
     onMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalRestoredAndroidControls.current) {
+        RestoredFloorActions(
+            reactions = reactions,
+            pending = pending,
+            onReact = onReact,
+            onQuote = onQuote,
+            onReply = null,
+            onEdit = null,
+            onMore = onMore,
+            collected = collected,
+            collectionCount = collectionCount,
+            collectPending = collectPending,
+            onCollect = onCollect,
+            showMore = true,
+            modifier = modifier,
+        )
+        return
+    }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FlowRow(
             modifier = modifier.fillMaxWidth(),
@@ -2938,6 +3021,7 @@ private fun ReactionButton(
     pending: ReactionAction?,
     onReact: (ReactionAction) -> Unit,
     showZeroCount: Boolean = false,
+    compact: Boolean = false,
 ) {
     FloorActionButton(
         icon = action.icon(filled = reactions?.hasSpent(action) == true),
@@ -2946,7 +3030,59 @@ private fun ReactionButton(
         spent = reactions?.hasSpent(action) == true,
         pending = pending == action,
         onClick = if (reactions != null && pending == null) ({ onReact(action) }) else null,
+        compact = compact,
     )
+}
+
+/** The 1.3.10 Android floor row: marks, quote, reply/edit; only the opening post also has collect and more. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RestoredFloorActions(
+    reactions: PostReactions?,
+    pending: ReactionAction?,
+    onReact: (ReactionAction) -> Unit,
+    onQuote: (() -> Unit)?,
+    onReply: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+    onMore: (() -> Unit)?,
+    collected: Boolean? = null,
+    collectionCount: Int? = null,
+    collectPending: Boolean = false,
+    onCollect: (() -> Unit)? = null,
+    showMore: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            ReactionAction.entries.forEach { action ->
+                ReactionButton(action, reactions, pending, onReact, compact = true)
+            }
+            if (collected != null && onCollect != null) {
+                FloorActionButton(
+                    icon = if (collected) PlazaIcons.Bookmark else PlazaIcons.BookmarkBorder,
+                    label = if (collected) Res.string.post_collected_action else Res.string.post_collect_action,
+                    count = collectionCount?.toString().orEmpty(),
+                    selected = collected,
+                    pending = collectPending,
+                    onClick = onCollect.takeUnless { collectPending },
+                    compact = true,
+                )
+            }
+            if (onQuote != null) {
+                FloorActionButton(PlazaIcons.FormatQuote, Res.string.post_quote_action, onClick = onQuote, compact = true)
+            }
+            when {
+                onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, compact = true)
+                onReply != null -> FloorActionButton(PlazaIcons.Reply, Res.string.post_reply_action, onClick = onReply, compact = true, showLabel = false)
+            }
+            if (showMore && onMore != null) FloorMoreButton(onMore, compact = true)
+        }
+    }
 }
 
 /** Wrap complete buttons at large text sizes, keeping every action reachable. */
@@ -2957,10 +3093,24 @@ private fun CommentFoot(
     pending: ReactionAction?,
     onReact: (ReactionAction) -> Unit,
     onReply: (() -> Unit)?,
+    onQuote: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalRestoredAndroidControls.current) {
+        RestoredFloorActions(
+            reactions = reactions,
+            pending = pending,
+            onReact = onReact,
+            onQuote = onQuote,
+            onReply = onReply,
+            onEdit = onEdit,
+            onMore = null,
+            modifier = modifier,
+        )
+        return
+    }
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -2996,6 +3146,7 @@ private fun FloorActionButton(
     onClick: (() -> Unit)?,
     /** The official floor's foot sits a step shorter than the 1.3.4 rows; see [OriginalCommentFoot]. */
     compact: Boolean = false,
+    showLabel: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val accented = spent || selected
@@ -3045,7 +3196,7 @@ private fun FloorActionButton(
         }
         if (count.isNotEmpty()) {
             Text(count, style = footLabelStyle(), modifier = Modifier.padding(start = Spacing.xs))
-        } else if (label == Res.string.post_reply_action || label == Res.string.post_edit_action) {
+        } else if (showLabel && (label == Res.string.post_reply_action || label == Res.string.post_edit_action)) {
             Text(description, style = footLabelStyle(), modifier = Modifier.padding(start = 4.dp))
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -96,6 +97,7 @@ import io.github.nodyssey.model.SearchTarget
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.CollapsingHeader
 import io.github.nodyssey.ui.common.FeedSortOrder
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.NavigationBarScrollConnection
 import io.github.nodyssey.ui.common.NavigationDirectionThreshold
@@ -257,6 +259,7 @@ fun SearchScreen(
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val bottomSearchControls = LocalRestoredAndroidControls.current
     val canOpenPostLink by remember(queryState) {
         derivedStateOf { searchPostLink(queryState.text.toString()) != null }
     }
@@ -318,48 +321,56 @@ fun SearchScreen(
 
     Scaffold(modifier = modifier) { padding ->
         Column(
-            modifier = Modifier.padding(padding).fillMaxSize().readableWidth(),
+            modifier =
+                Modifier
+                    .padding(padding)
+                    // The Android shell pins search controls to the bottom; keep them above the IME.
+                    .then(if (bottomSearchControls) Modifier.imePadding() else Modifier)
+                    .fillMaxSize()
+                    .readableWidth(),
         ) {
-            CollapsingHeader(headerScrollBehavior) {
-                SearchInputRow(
-                    queryState = queryState,
-                    placeholder = searchPlaceholder(state),
-                    onBack = onBack,
-                    autoFocus = state.submittedQuery == null && !canOpenPostLink,
-                    onSearch = submitSearch,
-                    // The users tab has no scope to set — the site matches a name fragment and
-                    // returns the lot — so there is nothing for the button to open there.
-                    onOpenOptions =
-                    if (state.target == SearchTarget.POSTS && !canOpenPostLink) {
-                        {
-                            focusManager.clearFocus()
-                            showOptionsSheet = true
-                        }
-                    } else {
-                        null
-                    },
-                    optionsActive = state.hasCustomOptions,
-                )
-
-                if (canOpenPostLink) {
-                    TextButton(onClick = submitSearch, modifier = Modifier.align(Alignment.End).padding(end = Spacing.md)) {
-                        Text(stringResource(Res.string.search_open_post_link))
-                    }
-                } else if (resultPager == null) {
-                    TargetSwitch(selected = state.target, onTargetChange = onTargetChange)
-                } else {
-                    ResultTabs(state = state, currentPage = resultPager.currentPage, onTargetChange = onTargetChange)
-                }
-
-                // Part of the header rather than of the results, because it is chrome for them: the
-                // board and the order the list on screen was fetched with.
-                if (state.submittedQuery != null && state.target == SearchTarget.POSTS) {
-                    ResultScopeRow(
-                        state = state,
-                        onOpenOptions = { showOptionsSheet = true },
-                        onBoardChange = onBoardChange,
-                        onSortChange = onSortChange,
+            if (!bottomSearchControls) {
+                CollapsingHeader(headerScrollBehavior) {
+                    SearchInputRow(
+                        queryState = queryState,
+                        placeholder = searchPlaceholder(state),
+                        onBack = onBack,
+                        autoFocus = state.submittedQuery == null && !canOpenPostLink,
+                        onSearch = submitSearch,
+                        // The users tab has no scope to set — the site matches a name fragment and
+                        // returns the lot — so there is nothing for the button to open there.
+                        onOpenOptions =
+                        if (state.target == SearchTarget.POSTS && !canOpenPostLink) {
+                            {
+                                focusManager.clearFocus()
+                                showOptionsSheet = true
+                            }
+                        } else {
+                            null
+                        },
+                        optionsActive = state.hasCustomOptions,
                     )
+
+                    if (canOpenPostLink) {
+                        TextButton(onClick = submitSearch, modifier = Modifier.align(Alignment.End).padding(end = Spacing.md)) {
+                            Text(stringResource(Res.string.search_open_post_link))
+                        }
+                    } else if (resultPager == null) {
+                        TargetSwitch(selected = state.target, onTargetChange = onTargetChange)
+                    } else {
+                        ResultTabs(state = state, currentPage = resultPager.currentPage, onTargetChange = onTargetChange)
+                    }
+
+                    // Part of the header rather than of the results, because it is chrome for them: the
+                    // board and the order the list on screen was fetched with.
+                    if (state.submittedQuery != null && state.target == SearchTarget.POSTS) {
+                        ResultScopeRow(
+                            state = state,
+                            onOpenOptions = { showOptionsSheet = true },
+                            onBoardChange = onBoardChange,
+                            onSortChange = onSortChange,
+                        )
+                    }
                 }
             }
 
@@ -382,9 +393,9 @@ fun SearchScreen(
                 // does on the feed — nested inside, the header would eat the first ~180dp of every
                 // downward scroll and the bar below would only start hiding once it had finished.
                 Box(
-                    Modifier
+                    (if (bottomSearchControls) Modifier.weight(1f) else Modifier)
                         .nestedScroll(navigationBarScrollConnection)
-                        .nestedScroll(headerScrollBehavior.nestedScrollConnection),
+                        .then(if (bottomSearchControls) Modifier else Modifier.nestedScroll(headerScrollBehavior.nestedScrollConnection)),
                 ) {
                     TabPager(
                         state = resultPager,
@@ -404,6 +415,43 @@ fun SearchScreen(
                             onVerify = onVerify,
                         )
                     }
+                }
+            }
+            if (bottomSearchControls) {
+                SearchInputRow(
+                    queryState = queryState,
+                    placeholder = searchPlaceholder(state),
+                    onBack = onBack,
+                    autoFocus = state.submittedQuery == null && !canOpenPostLink,
+                    onSearch = submitSearch,
+                    onOpenOptions =
+                    if (state.target == SearchTarget.POSTS && !canOpenPostLink) {
+                        {
+                            focusManager.clearFocus()
+                            showOptionsSheet = true
+                        }
+                    } else {
+                        null
+                    },
+                    optionsActive = state.hasCustomOptions,
+                )
+
+                if (canOpenPostLink) {
+                    TextButton(onClick = submitSearch, modifier = Modifier.align(Alignment.End).padding(end = Spacing.md)) {
+                        Text(stringResource(Res.string.search_open_post_link))
+                    }
+                } else if (resultPager == null) {
+                    TargetSwitch(selected = state.target, onTargetChange = onTargetChange)
+                } else {
+                    ResultTabs(state = state, currentPage = resultPager.currentPage, onTargetChange = onTargetChange)
+                }
+                if (resultPager != null && state.submittedQuery != null && state.target == SearchTarget.POSTS) {
+                    ResultScopeRow(
+                        state = state,
+                        onOpenOptions = { showOptionsSheet = true },
+                        onBoardChange = onBoardChange,
+                        onSortChange = onSortChange,
+                    )
                 }
             }
         }

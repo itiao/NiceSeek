@@ -1,6 +1,7 @@
 package io.github.nodyssey.ui.postlist
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,9 +18,11 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
@@ -41,6 +44,7 @@ import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
@@ -117,6 +121,8 @@ class PostListScreenTest {
         onGoToPage: (Int) -> Unit = {},
         onFindPageRow: suspend (Int) -> Int? = { null },
         feedStates: HomeFeedStates? = null,
+        onSortChange: (FeedSort) -> Unit = {},
+        restoredAndroidControls: Boolean = false,
     ) {
         composeRule.setContent {
             PlazaTheme {
@@ -127,11 +133,12 @@ class PostListScreenTest {
                     state = state,
                     onPostClick = {},
                     onBoardClick = onBoardClick,
-                    onSortChange = {},
+                    onSortChange = onSortChange,
                     onRecoverInBrowser = onRecoverInBrowser,
                     onGoToPage = onGoToPage,
                     onFindPageRow = onFindPageRow,
                     feedStates = feedStates ?: rememberSaveable(saver = HomeFeedStates.Saver) { HomeFeedStates() },
+                    restoredAndroidControls = restoredAndroidControls,
                 )
             }
         }
@@ -151,6 +158,7 @@ class PostListScreenTest {
         reselectRequests: Int = 0,
         onGoToPage: (Int) -> Unit = {},
         onFindPageRow: suspend (Int) -> Int? = { null },
+        restoredAndroidControls: Boolean = false,
     ) {
         // Remembered rather than rebuilt: the pager asks for a board's rows every time the page
         // recomposes, and a new flow instance each time would hand back a new presenter each time.
@@ -168,20 +176,22 @@ class PostListScreenTest {
                     ),
                 )
             }
-        PostListScreen(
-            state = state,
-            // Every board shows the same rows here; which board is selected is what the tests vary.
-            postsFor = { feed.collectAsLazyPagingItems() },
-            feedStates = feedStates ?: rememberSaveable(saver = HomeFeedStates.Saver) { HomeFeedStates() },
-            onPostClick = onPostClick,
-            onBoardClick = onBoardClick,
-            onSortChange = onSortChange,
-            onSignInClick = {},
-            onRecoverInBrowser = onRecoverInBrowser,
-            onGoToPage = onGoToPage,
-            onFindPageRow = onFindPageRow,
-            reselectRequests = reselectRequests,
-        )
+        CompositionLocalProvider(LocalRestoredAndroidControls provides restoredAndroidControls) {
+            PostListScreen(
+                state = state,
+                // Every board shows the same rows here; which board is selected is what the tests vary.
+                postsFor = { feed.collectAsLazyPagingItems() },
+                feedStates = feedStates ?: rememberSaveable(saver = HomeFeedStates.Saver) { HomeFeedStates() },
+                onPostClick = onPostClick,
+                onBoardClick = onBoardClick,
+                onSortChange = onSortChange,
+                onSignInClick = {},
+                onRecoverInBrowser = onRecoverInBrowser,
+                onGoToPage = onGoToPage,
+                onFindPageRow = onFindPageRow,
+                reselectRequests = reselectRequests,
+            )
+        }
     }
 
     /**
@@ -197,6 +207,48 @@ class PostListScreenTest {
         composeRule.waitForIdle()
 
         assertEquals("daily", slug)
+    }
+
+    @Test
+    fun `the feed still scrolls vertically after swiping to another board`() {
+        val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
+        val feedStates = HomeFeedStates()
+        val frontPageListState = feedStates.listState(null, FeedSort.LAST_REPLY)
+        val dailyListState = feedStates.listState("daily", FeedSort.LAST_REPLY)
+        var state by mutableStateOf(PostListUiState(boards = boards))
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = posts,
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = state,
+                    feedStates = feedStates,
+                    onPostClick = {},
+                    onBoardClick = { slug -> state = state.copy(categorySlug = slug) },
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                )
+            }
+        }
+
+        feedList().performTouchInput { swipeUp() }
+        composeRule.runOnIdle {
+            assertTrue(frontPageListState.firstVisibleItemIndex > 0 || frontPageListState.firstVisibleItemScrollOffset > 0)
+        }
+
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals("daily", state.categorySlug)
+
+        feedList().performTouchInput { swipeUp() }
+
+        composeRule.runOnIdle {
+            assertTrue(
+                dailyListState.firstVisibleItemIndex > 0 || dailyListState.firstVisibleItemScrollOffset > 0,
+            )
+        }
     }
 
     /** There is nothing before 综合 to swipe to, and the pager simply springs back. */
@@ -525,6 +577,25 @@ class PostListScreenTest {
         composeRule.runOnIdle { state = state.copy(sort = FeedSort.POST_TIME) }
 
         composeRule.onNodeWithContentDescription("排序方式").assertIsDisplayed()
+    }
+
+    @Test
+    fun `long pressing the board toggle sorts while a tap still expands all boards`() {
+        val manyBoards = listOf(Board(null, "综合", null)) + (1..20).map { Board("board-$it", "版块 $it", null) }
+        var selectedSort: FeedSort? = null
+        setScreen(
+            posts = emptyList(),
+            state = PostListUiState(boards = manyBoards),
+            onSortChange = { selectedSort = it },
+            restoredAndroidControls = true,
+        )
+
+        composeRule.onNodeWithContentDescription("全部版块").performTouchInput { longClick() }
+        composeRule.onNodeWithText("按发帖时间").performClick()
+        composeRule.runOnIdle { assertEquals(FeedSort.POST_TIME, selectedSort) }
+
+        composeRule.onNodeWithContentDescription("全部版块").performClick()
+        composeRule.onNodeWithContentDescription("版块 20").assertIsDisplayed()
     }
 
     /**

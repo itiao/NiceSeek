@@ -710,7 +710,7 @@ class DefaultAppContainer(
     }
 
     override val postComposerRepository: PostComposerRepository by lazy {
-        DefaultPostComposerRepository(appContext.postComposerDataStore(site), transport, dispatchers, clock)
+        DefaultPostComposerRepository(appContext.postComposerDataStore(), transport, dispatchers, clock)
     }
 
     override val accountSettingsRepository: AccountSettingsRepository by lazy {
@@ -809,7 +809,7 @@ class DefaultAppContainer(
 
     override val commentComposerRepository: CommentComposerRepository by lazy {
         DefaultCommentComposerRepository(
-            appContext.commentComposerDataStore(site),
+            appContext.commentComposerDataStore(),
             transport,
             dispatchers,
             clock,
@@ -938,8 +938,8 @@ class DefaultAppContainer(
             session = sessionRepository,
             requests = accountRequests,
             local = AccountLocalData(
-                appContext.postComposerDataStore(site),
-                appContext.commentComposerDataStore(site),
+                appContext.postComposerDataStore(),
+                appContext.commentComposerDataStore(),
                 postRepository,
                 profileRepository,
                 offlineLibrary,

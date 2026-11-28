@@ -68,6 +68,10 @@ android {
             // `plaza.android.application` because the config it names is declared just above, which
             // is after the convention plugin has already run.
             signingConfig = signingConfigs.findByName("release")
+            // This opt-in build keeps resources while still applying R8 code shrinking.
+            if (providers.gradleProperty("nodyssey.codeShrinkOnly").orNull == "true") {
+                isShrinkResources = false
+            }
             if (echRelease) {
                 applicationIdSuffix = ".debug"
                 isDebuggable = false

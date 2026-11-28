@@ -2022,6 +2022,8 @@
     <string name="post_floor_position">正在读第 %1$d 楼，点击跳楼</string>
     <string name="post_reading_original">主帖</string>
     <string name="post_reading_original_position">正在读主帖，点击跳楼</string>
+    <string name="post_reading_android_main_post">主贴</string>
+    <string name="post_reading_android_main_post_description">主贴，点击返回主贴，长按选择楼层</string>
     <string name="post_floor_jump">跳到楼层</string>
     <string name="post_floor_entry">楼层号</string>
     <string name="post_loading_earlier">正在加载更早的回复…</string>
@@ -2085,6 +2087,7 @@
     <string name="messages_pending_preview">[待发送] 有消息尚未发送成功</string>
     <!-- NodeSeek Mail connects through the service's own user-managed API key. -->
     <string name="mail_title">NodeSeek 邮箱</string>
+    <string name="profile_tile_mail_seek">Seek 邮箱</string>
     <string name="mail_entry_hint">收件箱、切换邮箱与阅读邮件</string>
     <string name="mail_connect_title">把邮箱带到这里</string>
     <string name="mail_connect_hint">在邮箱官网使用 NodeSeek 一键登录，创建 API Key 后粘贴到下方。只需连接一次，就能在这里收信。</string>

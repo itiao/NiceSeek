@@ -35,6 +35,9 @@ class NativeSheetLocalsTest {
             "LocalKeepBottomBarVisibleOnScroll" to "tab bar under the presenting screen",
             // Split-pane squeeze animation state of the presenting iPad tab root.
             "LocalIosPadSqueezing" to "split-pane squeeze state of the presenting tab root",
+            // Android-only restoration flags; the iOS shell uses its own navigation and detail controls.
+            "LocalRestoredAndroidControls" to "Android-only restored detail controls",
+            "LocalFiveItemBottomNavigation" to "Android-only restored bottom navigation",
         )
 
     private val designsysNotForwarded =

@@ -3,6 +3,7 @@ package io.github.nodyssey.ui.postdetail
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,8 @@ import io.github.nodyssey.ThreadPreview
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostReactions
 import io.github.nodyssey.model.ReactionAction
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
+import io.github.nodyssey.ui.composer.FloorReference
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
@@ -90,30 +93,37 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         onLoadMore: () -> Unit = {},
         onLoadPrevious: () -> Unit = {},
         onJumpToFloor: (String) -> Unit = {},
+        onQuote: (FloorReference) -> Unit = {},
+        onReply: (FloorReference?) -> Unit = {},
         onReadingPositionChange: (Int, String?) -> Unit = { _, _ -> },
         onVisibleAuthorsChange: (Set<Long>) -> Unit = {},
         frostedGlass: Boolean = this.frostedGlass,
+        restoredAndroidControls: Boolean = false,
     ) {
         composeRule.setContent {
             PlazaTheme(frostedGlass = frostedGlass) {
-                PostDetailScreen(
-                    state = state,
-                    postUrl = "https://www.nodeseek.com/post-1-1",
-                    onBack = onBack,
-                    onOpenBrowser = {},
-                    onImageClick = {},
-                    onRetry = onRetry,
-                    onLoadMore = onLoadMore,
-                    onLoadPage = onLoadPage,
-                    onLoadPrevious = onLoadPrevious,
-                    onJumpToFloor = onJumpToFloor,
-                    onReadingPositionChange = onReadingPositionChange,
-                    onVisibleAuthorsChange = onVisibleAuthorsChange,
-                    onSignIn = onSignIn,
-                    onVerify = {},
-                    onReact = onReact,
-                    onCollect = onCollect,
-                )
+                CompositionLocalProvider(LocalRestoredAndroidControls provides restoredAndroidControls) {
+                    PostDetailScreen(
+                        state = state,
+                        postUrl = "https://www.nodeseek.com/post-1-1",
+                        onBack = onBack,
+                        onOpenBrowser = {},
+                        onImageClick = {},
+                        onRetry = onRetry,
+                        onLoadMore = onLoadMore,
+                        onLoadPage = onLoadPage,
+                        onLoadPrevious = onLoadPrevious,
+                        onJumpToFloor = onJumpToFloor,
+                        onQuote = onQuote,
+                        onReply = onReply,
+                        onReadingPositionChange = onReadingPositionChange,
+                        onVisibleAuthorsChange = onVisibleAuthorsChange,
+                        onSignIn = onSignIn,
+                        onVerify = {},
+                        onReact = onReact,
+                        onCollect = onCollect,
+                    )
+                }
             }
         }
     }
@@ -438,6 +448,50 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         composeRule.onNodeWithContentDescription("点赞").performClick()
 
         assert(sent == listOf(ReactionAction.Upvote)) { "sent $sent" }
+    }
+
+    @Test
+    fun `restored android floor controls quote and reply on their own floors`() {
+        val quotedFloors = mutableListOf<Int>()
+        val repliedFloors = mutableListOf<Int?>()
+        val state = jumpedState(
+            floors = listOf(1),
+            page = 1,
+            body = content("opening post", author = "op", reactions = PostReactions(), floor = "#0"),
+        ).copy(comments = listOf(content("floor 1", floor = "#1", reactions = PostReactions())))
+
+        setScreen(
+            state,
+            onQuote = { quotedFloors += it.floor },
+            onReply = { repliedFloors += it?.floor },
+            restoredAndroidControls = true,
+        )
+
+        composeRule.onAllNodesWithContentDescription("引用").assertCountEquals(2)
+        composeRule.onAllNodesWithText("回复", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("引用")[0].performClick()
+        assertEquals(listOf(0), quotedFloors)
+        composeRule.onAllNodesWithContentDescription("回复")[0].performClick()
+        assertEquals(listOf(1), repliedFloors)
+    }
+
+    @Test
+    fun `restored Android reading button returns to the main post on tap and opens floor chooser on hold`() {
+        val requestedFloors = mutableListOf<String>()
+        setScreen(
+            jumpedState(page = 13, floors = (121..140).toList()),
+            onJumpToFloor = requestedFloors::add,
+            restoredAndroidControls = true,
+        )
+
+        val mainPostButton = composeRule.onNodeWithContentDescription("主贴，点击返回主贴，长按选择楼层")
+        mainPostButton.assertIsDisplayed()
+        mainPostButton.performClick()
+        assertEquals(listOf("#0"), requestedFloors)
+
+        mainPostButton.performTouchInput { longClick() }
+        composeRule.onNodeWithText("跳到楼层").assertIsDisplayed()
+        assertEquals(listOf("#0"), requestedFloors)
     }
 
     /** Signing in comes before the spend, not after the site has rejected it. */

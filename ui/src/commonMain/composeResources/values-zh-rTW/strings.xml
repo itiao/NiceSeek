@@ -1725,6 +1725,8 @@
     <string name="post_floor_position">正在讀第 %1$d 樓，點擊跳樓</string>
     <string name="post_reading_original">主帖</string>
     <string name="post_reading_original_position">正在讀主帖，點擊跳樓</string>
+    <string name="post_reading_android_main_post">主帖</string>
+    <string name="post_reading_android_main_post_description">主帖，點擊返回主帖，長按選擇樓層</string>
     <string name="post_floor_jump">跳到樓層</string>
     <string name="post_floor_entry">樓層號</string>
     <string name="post_loading_earlier">正在載入較早的回覆…</string>
@@ -1786,6 +1788,7 @@
     <string name="messages_draft_preview">[草稿] %1$s</string>
     <string name="messages_pending_preview">[待傳送] 有訊息尚未傳送成功</string>
     <string name="mail_title">NodeSeek 信箱</string>
+    <string name="profile_tile_mail_seek">Seek 信箱</string>
     <string name="mail_entry_hint">收件匣、切換信箱與閱讀郵件</string>
     <string name="mail_connect_title">把信箱帶到這裡</string>
     <string name="mail_connect_hint">在信箱官網使用 NodeSeek 一鍵登入，建立 API Key 後貼到下方。只需連線一次，就能在這裡收信。</string>

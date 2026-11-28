@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
-import io.github.nodyssey.core.Site
 import io.github.nodyssey.data.imagehost.ImageHostSecretEncryptionMigration
 import io.github.nodyssey.data.imagehost.LEGACY_NODE_IMAGE_KEY
 import io.github.nodyssey.data.imagehost.LegacyNodeImageKeyMigration
@@ -44,45 +43,20 @@ internal val Context.dnsDataStore: DataStore<Preferences> by preferencesDataStor
 )
 
 /*
- * The two draft stores are per-site; everything else on this page is not.
- *
- * A draft is keyed by the post it belongs to — `draft-$postId` in `CommentComposerRepository` — and
- * post ids are per-site and overlap, exactly as they do in the database (see `databaseFileName`).
- * One file for both sites would offer a reader the wrong site's half-written reply under the right
- * thread's title.
- *
- * 主题, 语言, 代理, DNS and the image host stay shared on purpose: none of them is a fact about a
- * forum, and a reader who set 字体大小 once should not have to set it again on the other site.
- *
- * The suffix is empty for NodeSeek, so these are still the files already on every installed device —
- * see the note above about names being load-bearing, and `Site.storageSuffix`. Each delegate has a
- * fixed name so returning to a site reuses its single DataStore instance in the current process.
+ * Android's composer stores are fixed to NodeSeek. Their historical file names are intentional:
+ * keeping them lets existing installations continue to see their saved drafts after the UI cleanup.
  */
 private val Context.nodeSeekPostComposerDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "post-composer",
-)
-
-private val Context.deepFloodPostComposerDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "post-composer-deepflood",
 )
 
 private val Context.nodeSeekCommentComposerDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "comment-composer",
 )
 
-private val Context.deepFloodCommentComposerDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "comment-composer-deepflood",
-)
+internal fun Context.postComposerDataStore(): DataStore<Preferences> = nodeSeekPostComposerDataStore
 
-internal fun Context.postComposerDataStore(site: Site): DataStore<Preferences> = when (site) {
-    Site.NODESEEK -> nodeSeekPostComposerDataStore
-    Site.DEEPFLOOD -> deepFloodPostComposerDataStore
-}
-
-internal fun Context.commentComposerDataStore(site: Site): DataStore<Preferences> = when (site) {
-    Site.NODESEEK -> nodeSeekCommentComposerDataStore
-    Site.DEEPFLOOD -> deepFloodCommentComposerDataStore
-}
+internal fun Context.commentComposerDataStore(): DataStore<Preferences> = nodeSeekCommentComposerDataStore
 
 internal val Context.vpsCalculatorDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "vps-calculator",

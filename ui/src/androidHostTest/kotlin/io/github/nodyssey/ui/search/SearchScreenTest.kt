@@ -1,6 +1,7 @@
 package io.github.nodyssey.ui.search
 
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,6 +23,7 @@ import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.model.SearchTarget
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -83,6 +85,7 @@ class SearchScreenTest {
     private fun setScreen(
         initial: SearchUiState,
         onNavigationBarHiddenChanged: (Boolean) -> Unit = {},
+        restoredAndroidControls: Boolean = false,
     ): () -> Unit {
         var state by mutableStateOf(initial)
         composeRule.setContent {
@@ -97,22 +100,24 @@ class SearchScreenTest {
                             append = LoadState.NotLoading(true),
                         ),
                     )
-                SearchScreen(
-                    state = state,
-                    postResults = flowOf(pagingData).collectAsLazyPagingItems(),
-                    queryState = rememberTextFieldState("轻量"),
-                    onSearch = {},
-                    onTargetChange = {},
-                    onHistoryClick = {},
-                    onRemoveHistory = {},
-                    onClearHistory = {},
-                    onPostClick = {},
-                    onUserClick = {},
-                    onRetry = {},
-                    onSignIn = {},
-                    onVerify = {},
-                    onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
-                )
+                CompositionLocalProvider(LocalRestoredAndroidControls provides restoredAndroidControls) {
+                    SearchScreen(
+                        state = state,
+                        postResults = flowOf(pagingData).collectAsLazyPagingItems(),
+                        queryState = rememberTextFieldState("轻量"),
+                        onSearch = {},
+                        onTargetChange = {},
+                        onHistoryClick = {},
+                        onRemoveHistory = {},
+                        onClearHistory = {},
+                        onPostClick = {},
+                        onUserClick = {},
+                        onRetry = {},
+                        onSignIn = {},
+                        onVerify = {},
+                        onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
+                    )
+                }
             }
         }
         // Clearing the query is what the caller is given: it is the one transition that has to put
@@ -174,5 +179,19 @@ class SearchScreenTest {
         clearQuery()
 
         composeRule.runOnIdle { assertEquals(listOf(true, false), reported) }
+    }
+
+    @Test
+    fun `restored Android search input tabs and filters stay beneath the results`() {
+        setScreen(searchedState(), restoredAndroidControls = true)
+
+        val results = composeRule.onNode(resultList).fetchSemanticsNode().boundsInRoot
+        val search = composeRule.onNodeWithContentDescription("搜索").fetchSemanticsNode().boundsInRoot
+        val tabs = composeRule.onNodeWithText("帖子").fetchSemanticsNode().boundsInRoot
+        val filters = composeRule.onNodeWithText("全部版块").fetchSemanticsNode().boundsInRoot
+
+        assert(results.bottom <= search.top) { "results end at ${results.bottom}, search starts at ${search.top}" }
+        assert(search.top < tabs.top) { "search starts at ${search.top}, tabs start at ${tabs.top}" }
+        assert(tabs.top < filters.top) { "tabs start at ${tabs.top}, filters start at ${filters.top}" }
     }
 }

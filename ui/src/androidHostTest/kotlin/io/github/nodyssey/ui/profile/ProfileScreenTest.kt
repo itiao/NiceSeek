@@ -9,6 +9,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -17,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.plaza.core.net.SiteError
@@ -43,22 +45,26 @@ class ProfileScreenTest {
         var enabled by mutableStateOf(false)
         var opened = 0
         composeRule.setContent {
-            PlazaTheme {
-                ProfileScreen(
-                    state = ProfileUiState(isSignedIn = signedIn, displayName = "reader"),
-                    destinations = ProfileDestinations(vpsCalculator = if (enabled) ({ opened++ }) else null),
-                    onSignIn = {},
-                    onRetry = {},
-                    onOpenWebsite = {},
-                    onVerify = {},
-                    onAttendance = {},
-                    onAttendanceBoard = {},
-                )
+            CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                PlazaTheme {
+                    ProfileScreen(
+                        state = ProfileUiState(isSignedIn = signedIn, displayName = "reader"),
+                        destinations = ProfileDestinations(vpsCalculator = if (enabled) ({ opened++ }) else null),
+                        onSignIn = {},
+                        onRetry = {},
+                        onOpenWebsite = {},
+                        onVerify = {},
+                        onAttendance = {},
+                        onAttendanceBoard = {},
+                    )
+                }
             }
         }
 
         val grid = composeRule.onNode(hasScrollToIndexAction())
         grid.performScrollToNode(hasText("关于社区"))
+        composeRule.onNodeWithText("合作商家").assertDoesNotExist()
+        composeRule.onNodeWithText("友站").assertDoesNotExist()
         val label = "剩余价值\n计算器"
         composeRule.onNodeWithText(label).assertDoesNotExist()
         composeRule.runOnIdle { enabled = true }
@@ -67,8 +73,54 @@ class ProfileScreenTest {
         assertEquals(1, opened)
 
         composeRule.runOnIdle { signedIn = false }
-        grid.performScrollToNode(hasText("NodeSeek 邮箱"))
+        grid.performScrollToNode(hasText("Seek 邮箱"))
         composeRule.onNodeWithText(label).assertDoesNotExist()
+    }
+
+    @Test
+    fun `profile settings are in the page and image host shortcut opens`() {
+        var imageHostOpened = 0
+        var settingsOpened = 0
+        composeRule.setContent {
+            CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                PlazaTheme {
+                    ProfileScreen(
+                        state = ProfileUiState(isSignedIn = true, displayName = "reader"),
+                        destinations = ProfileDestinations(
+                            settings = { settingsOpened++ },
+                            accounts = {},
+                            imageHost = { imageHostOpened++ },
+                        ),
+                        onSignIn = {},
+                        onRetry = {},
+                        onOpenWebsite = {},
+                        onVerify = {},
+                        onAttendance = {},
+                        onAttendanceBoard = {},
+                    )
+                }
+            }
+        }
+
+        val accountSwitch = composeRule.onNodeWithContentDescription("切换账号").fetchSemanticsNode().boundsInRoot
+        val settingsButton = composeRule.onNodeWithContentDescription("设置")
+        settingsButton.assertIsDisplayed()
+        assertTrue(settingsButton.fetchSemanticsNode().boundsInRoot.left >= accountSwitch.right)
+        composeRule.onNodeWithText("切换").assertDoesNotExist()
+        settingsButton.performClick()
+        assertEquals(1, settingsOpened)
+
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("图床"))
+        composeRule.onNodeWithText("图床").performClick()
+        assertEquals(1, imageHostOpened)
+
+        val grid = composeRule.onNode(hasScrollToIndexAction())
+        grid.performScrollToNode(hasText("Seek 邮箱"))
+        composeRule.onNodeWithText("Seek 邮箱").assertIsDisplayed()
+        grid.performScrollToNode(hasText("账号设置"))
+        composeRule.onNodeWithText("通知提醒").assertIsDisplayed()
+        composeRule.onNodeWithText("主题外观").assertIsDisplayed()
+        composeRule.onNodeWithText("关于反馈").assertIsDisplayed()
     }
 
     @Test

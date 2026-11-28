@@ -2,9 +2,11 @@ package io.github.nodyssey
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -14,7 +16,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.test.core.app.ApplicationProvider
 import io.github.nodyssey.ui.resources.Res
-import io.github.nodyssey.ui.resources.home_search_hint
+import io.github.nodyssey.ui.resources.action_create_post
+import io.github.nodyssey.ui.resources.action_search
+import io.github.nodyssey.ui.resources.composer_title_hint
 import io.github.nodyssey.ui.resources.tab_home
 import io.github.nodyssey.ui.resources.tab_notifications
 import kotlinx.coroutines.flow.first
@@ -65,10 +69,7 @@ class TopLevelNavigationJourneyTest(private val frostedGlass: Boolean) {
         navigationItem(Res.string.tab_home).assertIsSelected()
     }
 
-    /**
-     * 搜索 is reached from 首页's app bar rather than from a tab of its own, so Back out of it lands
-     * on the feed instead of leaving the app — the whole reason it rides 首页's stack.
-     */
+    /** 搜索 occupies its restored bottom-bar slot and remains on 首页's stack. */
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun searchSurvivesGlassThemeChangeAndBackReturnsToTheFeed() {
@@ -87,14 +88,25 @@ class TopLevelNavigationJourneyTest(private val frostedGlass: Boolean) {
         composeRule.runOnUiThread {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
-        // The action is on 首页's own app bar, so finding it again is finding the feed again.
+        // The action returns with 首页, so finding it again confirms Back returned to the feed.
         composeRule.waitUntilExactlyOneExists(searchAction())
         navigationItem(Res.string.tab_home).assertIsSelected()
     }
 
-    // 搜索 is a field-shaped button carrying its hint as text, not an icon with a description.
-    private fun searchAction() =
-        hasText(runBlocking { getString(Res.string.home_search_hint) }) and hasClickAction()
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun createPostActionOpensTheComposerFromTheRestoredBottomBar() {
+        navigationItem(Res.string.tab_home).assertIsSelected()
+        composeRule.onNode(actionItem(Res.string.action_create_post)).performClick()
+        val titleHint = hasText(runBlocking { getString(Res.string.composer_title_hint) })
+        composeRule.waitUntilExactlyOneExists(titleHint)
+        composeRule.onNode(titleHint).assertIsDisplayed()
+    }
+
+    private fun searchAction() = actionItem(Res.string.action_search)
+
+    private fun actionItem(label: StringResource) =
+        hasContentDescription(runBlocking { getString(label) }) and hasClickAction()
 
     /**
      * The search screen has one field and focuses it on arrival, so waiting for the focused one is
@@ -109,11 +121,10 @@ class TopLevelNavigationJourneyTest(private val frostedGlass: Boolean) {
     }
 
     // `runBlocking` around a `suspend` accessor, which is the only way to read a Compose Resource
-    // outside a composition. The label is the tab's text, so the alternative is hard-coding it here
-    // and finding out from a failed match rather than a failed compile when it changes.
+    // outside a composition. The accessible name is the tab's content description in icon-only mode.
     private fun navigationItem(label: StringResource): SemanticsNodeInteraction =
         composeRule.onNode(
-            hasText(runBlocking { getString(label) }) and hasClickAction(),
+            hasContentDescription(runBlocking { getString(label) }) and hasClickAction(),
         )
 
     companion object {

@@ -39,6 +39,8 @@ data class ProfileDestinations(
     val aboutCommunity: () -> Unit = {},
     // 设置与其他
     val accountSettings: () -> Unit = {},
+    /** 图床 — a shortcut to the host configuration that also lives under 设置. */
+    val imageHost: () -> Unit = {},
     val notificationSettings: () -> Unit = {},
     val themeSettings: () -> Unit = {},
     val about: () -> Unit = {},

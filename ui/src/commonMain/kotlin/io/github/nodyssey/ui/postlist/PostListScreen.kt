@@ -14,11 +14,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -104,9 +109,11 @@ import io.github.nodyssey.ui.common.CollapsingHeader
 import io.github.nodyssey.ui.common.EmptyFeedState
 import io.github.nodyssey.ui.common.FeedSortOrder
 import io.github.nodyssey.ui.common.JumpDestination
+import io.github.nodyssey.ui.common.LocalFiveItemBottomNavigation
 import io.github.nodyssey.ui.common.LocalFloatingBottomBarHeight
 import io.github.nodyssey.ui.common.LocalIosPad
 import io.github.nodyssey.ui.common.LocalKeepBottomBarVisibleOnScroll
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.LocalThreadTransition
 import io.github.nodyssey.ui.common.NavigationBarScrollConnection
 import io.github.nodyssey.ui.common.NavigationDirectionThreshold
@@ -666,6 +673,8 @@ fun PostListScreen(
     // Track the retracting/reappearing floating navigation bar with the same spatial spec so
     // scroll-collapsing the controls never drops them ahead of the bar itself.
     val keepBottomBarVisible = LocalKeepBottomBarVisibleOnScroll.current
+    val restoredFiveItemBar = LocalFiveItemBottomNavigation.current
+    val restoredAndroidControls = LocalRestoredAndroidControls.current
     val animatedBottomBarClearance by animateDpAsState(
         targetValue = if (keepBottomBarVisible || !navigationBarHidden || (showPageBar && showPageSheet)) floatingBottomBarHeight else 0.dp,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -694,16 +703,25 @@ fun PostListScreen(
             }
         },
         topBar = { wide ->
-            Column {
-                HomeHeader(
-                    sort = currentState.sort,
-                    onSortChange = onSortChange,
-                    onSearch = onSearch,
-                    account = currentState.account,
-                    onAccountClick = onAccountClick,
-                    scrollBehavior = topBarScrollBehavior,
-                    wide = wide,
-                )
+            Column(
+                if (restoredAndroidControls) {
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                } else {
+                    Modifier
+                },
+            ) {
+                if (!restoredAndroidControls) {
+                    HomeHeader(
+                        sort = currentState.sort,
+                        onSortChange = onSortChange,
+                        onSearch = onSearch,
+                        account = currentState.account,
+                        onAccountClick = onAccountClick,
+                        scrollBehavior = topBarScrollBehavior,
+                        wide = wide,
+                        showSearchAndAccount = !restoredFiveItemBar,
+                    )
+                }
                 BoardStrip(
                     boards = currentState.boards,
                     parkedBoards = currentState.parkedBoards,
@@ -722,6 +740,9 @@ fun PostListScreen(
                     },
                     onBoardClick = onBoardClick,
                     onArrangementChange = onArrangementChange,
+                    sort = currentState.sort,
+                    onSortChange = onSortChange,
+                    showSortOnLongPress = restoredAndroidControls,
                 )
             }
         },
@@ -729,7 +750,7 @@ fun PostListScreen(
             // With 翻页栏 on, 发帖 moves *into* the toolbar's own FAB slot rather than standing beside
             // it — two floating things in the same corner is what Material's slot exists to prevent,
             // and it is the arrangement the thread already ships with its 回复 button.
-            if (!showPageBar) {
+            if (!showPageBar && !restoredFiveItemBar) {
                 val layers = LocalPlazaLayers.current
                 val motionScheme = MaterialTheme.motionScheme
                 val gap = if (layers.frostedGlass) Spacing.sm else Spacing.xs
@@ -797,6 +818,7 @@ fun PostListScreen(
                     onBrowseElsewhere = { onBoardClick(null) },
                     navigationBarScrollConnection = navigationBarScrollConnection,
                     topBarScrollBehavior = topBarScrollBehavior,
+                    attachTopBarScrollBehavior = !restoredAndroidControls,
                     bottomInset = bottomInset,
                 )
             }
@@ -822,7 +844,7 @@ fun PostListScreen(
                         onNext = { goToPage((visiblePage + 1).coerceAtMost(state.totalPages)) },
                         onPageClick = { showPageSheet = true },
                         collapsedAction = collapsedRefreshAction,
-                        onCreatePost = onCreatePost,
+                        onCreatePost = onCreatePost.takeUnless { restoredFiveItemBar },
                         preferHorizontal = wide || LocalIosPad.current,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -882,6 +904,7 @@ private fun BoardFeed(
     onBrowseElsewhere: () -> Unit,
     navigationBarScrollConnection: NavigationBarScrollConnection,
     topBarScrollBehavior: TopAppBarScrollBehavior,
+    attachTopBarScrollBehavior: Boolean,
     /** The bottom bar's height, which the list scrolls under rather than stopping at. */
     bottomInset: Dp,
 ) {
@@ -957,7 +980,15 @@ private fun BoardFeed(
                         // the first 64dp of every downward scroll into its own collapse
                         // and the navigation bar would only start hiding afterwards.
                         .nestedScroll(navigationBarScrollConnection)
-                        .nestedScroll(topBarScrollBehavior.nestedScrollConnection),
+                        // Android's restored control layout has no collapsing app bar above the list;
+                        // leaving its scroll connection attached there can intercept the feed gesture.
+                        .then(
+                            if (attachTopBarScrollBehavior) {
+                                Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+                            } else {
+                                Modifier
+                            },
+                        ),
                     // Room under the last card for the FAB, so the foot of the feed can be read
                     // without the button sitting on it.
                     contentPadding = PaddingValues(
@@ -1014,7 +1045,7 @@ private fun FeedPageBar(
     onNext: () -> Unit,
     onPageClick: () -> Unit,
     collapsedAction: CollapsedRailAction,
-    onCreatePost: () -> Unit,
+    onCreatePost: (() -> Unit)?,
     preferHorizontal: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1066,7 +1097,7 @@ private fun FeedPageBarControls(
     onNext: () -> Unit,
     onPageClick: () -> Unit,
     collapsedAction: CollapsedRailAction,
-    onCreatePost: () -> Unit,
+    onCreatePost: (() -> Unit)?,
 ) {
     val controls: @Composable () -> Unit = {
         PageJumpRail(
@@ -1083,13 +1114,15 @@ private fun FeedPageBarControls(
             vertical = !horizontal,
             collapsedAction = collapsedAction,
         )
-        PlazaExtendedFab(
-            text = stringResource(Res.string.action_create_post),
-            icon = Icons.Default.Edit,
-            nativeSymbol = "square.and.pencil",
-            onClick = onCreatePost,
-            expanded = expanded,
-        )
+        onCreatePost?.let { createPost ->
+            PlazaExtendedFab(
+                text = stringResource(Res.string.action_create_post),
+                icon = Icons.Default.Edit,
+                nativeSymbol = "square.and.pencil",
+                onClick = createPost,
+                expanded = expanded,
+            )
+        }
     }
     if (horizontal) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
@@ -1151,70 +1184,82 @@ private fun HomeHeader(
     onAccountClick: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
     wide: Boolean,
+    showSearchAndAccount: Boolean = true,
 ) {
     val oneRow = wide && LocalDensity.current.fontScale <= 1.3f
     CollapsingHeader(
         scrollBehavior = scrollBehavior,
         modifier = Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets),
     ) {
-        // One shared Layout for both arrangements so crossing the wide breakpoint during an iPad
-        // split-pane squeeze repositions SiteSwitcher and SortButton without tearing down and
-        // recreating their native UIKit glass views mid-animation.
-        Layout(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                SiteSwitcher(account = account)
-                SearchPill(onClick = onSearch)
-                SortButton(sort = sort, onSortChange = onSortChange)
-                AccountButton(account = account, onClick = onAccountClick)
-            },
-        ) { measurables, constraints ->
-            val maxWidth = constraints.maxWidth
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val gapPx = HeaderControlGap.roundToPx()
-            if (oneRow) {
-                val trailingPx = LayerPageGutter.roundToPx()
-                val site = measurables[0].measure(loose)
-                val sort = measurables[2].measure(loose)
-                val account = measurables[3].measure(loose)
-                val searchWidth =
-                    (maxWidth - trailingPx - site.width - sort.width - account.width - gapPx * 3)
-                        .coerceAtLeast(0)
-                val search = measurables[1].measure(Constraints(minWidth = searchWidth, maxWidth = searchWidth))
-                val height = maxOf(site.height, search.height, sort.height, account.height)
-                layout(maxWidth, height) {
-                    var x = 0
-                    site.placeRelative(x, (height - site.height) / 2)
-                    x += site.width + gapPx
-                    search.placeRelative(x, (height - search.height) / 2)
-                    x += search.width + gapPx
-                    sort.placeRelative(x, (height - sort.height) / 2)
-                    x += sort.width + gapPx
-                    account.placeRelative(x, (height - account.height) / 2)
-                }
-            } else {
-                // The site button's own 8dp inset puts the wordmark on the 16dp margin; the account's
-                // 48dp target is drawn 6dp off the edge, which lands its 28dp face on the same 16dp.
-                val startSmPx = Spacing.sm.roundToPx()
-                val endAccountPx = AccountEndInset.roundToPx()
-                val horizontalMdPx = Spacing.md.roundToPx()
-                val account = measurables[3].measure(loose)
-                val siteMax = (maxWidth - startSmPx - endAccountPx - account.width).coerceAtLeast(0)
-                val site = measurables[0].measure(Constraints(minWidth = 0, maxWidth = siteMax))
-                val row1Height = maxOf(site.height, account.height)
+        if (showSearchAndAccount) {
+            // One shared Layout for both arrangements so crossing the wide breakpoint during an iPad
+            // split-pane squeeze repositions SiteSwitcher and SortButton without tearing down and
+            // recreating their native UIKit glass views mid-animation.
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    SiteSwitcher(account = account)
+                    SearchPill(onClick = onSearch)
+                    SortButton(sort = sort, onSortChange = onSortChange)
+                    AccountButton(account = account, onClick = onAccountClick)
+                },
+            ) { measurables, constraints ->
+                val maxWidth = constraints.maxWidth
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val gapPx = HeaderControlGap.roundToPx()
+                if (oneRow) {
+                    val trailingPx = LayerPageGutter.roundToPx()
+                    val site = measurables[0].measure(loose)
+                    val sort = measurables[2].measure(loose)
+                    val account = measurables[3].measure(loose)
+                    val searchWidth =
+                        (maxWidth - trailingPx - site.width - sort.width - account.width - gapPx * 3)
+                            .coerceAtLeast(0)
+                    val search = measurables[1].measure(Constraints(minWidth = searchWidth, maxWidth = searchWidth))
+                    val height = maxOf(site.height, search.height, sort.height, account.height)
+                    layout(maxWidth, height) {
+                        var x = 0
+                        site.placeRelative(x, (height - site.height) / 2)
+                        x += site.width + gapPx
+                        search.placeRelative(x, (height - search.height) / 2)
+                        x += search.width + gapPx
+                        sort.placeRelative(x, (height - sort.height) / 2)
+                        x += sort.width + gapPx
+                        account.placeRelative(x, (height - account.height) / 2)
+                    }
+                } else {
+                    // The site button's own 8dp inset puts the wordmark on the 16dp margin; the account's
+                    // 48dp target is drawn 6dp off the edge, which lands its 28dp face on the same 16dp.
+                    val startSmPx = Spacing.sm.roundToPx()
+                    val endAccountPx = AccountEndInset.roundToPx()
+                    val horizontalMdPx = Spacing.md.roundToPx()
+                    val account = measurables[3].measure(loose)
+                    val siteMax = (maxWidth - startSmPx - endAccountPx - account.width).coerceAtLeast(0)
+                    val site = measurables[0].measure(Constraints(minWidth = 0, maxWidth = siteMax))
+                    val row1Height = maxOf(site.height, account.height)
 
-                val sort = measurables[2].measure(loose)
-                val searchWidth =
-                    (maxWidth - horizontalMdPx * 2 - sort.width - gapPx)
-                        .coerceAtLeast(0)
-                val search = measurables[1].measure(Constraints(minWidth = searchWidth, maxWidth = searchWidth))
-                val row2Height = maxOf(search.height, sort.height)
-                layout(maxWidth, row1Height + row2Height) {
-                    site.placeRelative(startSmPx, (row1Height - site.height) / 2)
-                    account.placeRelative(maxWidth - endAccountPx - account.width, (row1Height - account.height) / 2)
-                    search.placeRelative(horizontalMdPx, row1Height + (row2Height - search.height) / 2)
-                    sort.placeRelative(horizontalMdPx + search.width + gapPx, row1Height + (row2Height - sort.height) / 2)
+                    val sort = measurables[2].measure(loose)
+                    val searchWidth =
+                        (maxWidth - horizontalMdPx * 2 - sort.width - gapPx)
+                            .coerceAtLeast(0)
+                    val search = measurables[1].measure(Constraints(minWidth = searchWidth, maxWidth = searchWidth))
+                    val row2Height = maxOf(search.height, sort.height)
+                    layout(maxWidth, row1Height + row2Height) {
+                        site.placeRelative(startSmPx, (row1Height - site.height) / 2)
+                        account.placeRelative(maxWidth - endAccountPx - account.width, (row1Height - account.height) / 2)
+                        search.placeRelative(horizontalMdPx, row1Height + (row2Height - search.height) / 2)
+                        sort.placeRelative(horizontalMdPx + search.width + gapPx, row1Height + (row2Height - sort.height) / 2)
+                    }
                 }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SiteSwitcher(account = account)
+                Spacer(Modifier.weight(1f))
+                SortButton(sort = sort, onSortChange = onSortChange)
             }
         }
     }

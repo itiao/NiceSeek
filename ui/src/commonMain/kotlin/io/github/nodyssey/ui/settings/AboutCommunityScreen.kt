@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.common.rememberGroupedNumber
 import io.github.nodyssey.ui.common.siteName
@@ -196,14 +197,16 @@ fun AboutCommunityScreen(
                     external = true,
                     onClick = { onOpenUri(CommunityLinks.EMAIL) },
                 )
-                AboutRow(
-                    title = stringResource(Res.string.about_deepflood),
-                    subtitle = stringResource(Res.string.about_deepflood_hint),
-                    icon = PlazaIcons.Group,
-                    external = true,
-                    last = true,
-                    onClick = { onOpenUri(CommunityLinks.DEEPFLOOD) },
-                )
+                if (!LocalRestoredAndroidControls.current) {
+                    AboutRow(
+                        title = stringResource(Res.string.about_deepflood),
+                        subtitle = stringResource(Res.string.about_deepflood_hint),
+                        icon = PlazaIcons.Group,
+                        external = true,
+                        last = true,
+                        onClick = { onOpenUri(CommunityLinks.DEEPFLOOD) },
+                    )
+                }
             }
             FriendSiteChips(onOpenUri)
         }

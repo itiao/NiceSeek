@@ -83,6 +83,7 @@ import io.github.nodyssey.ui.common.LevelProgressLine
 import io.github.nodyssey.ui.common.LocalFloatingBottomBarHeight
 import io.github.nodyssey.ui.common.LocalIosPad
 import io.github.nodyssey.ui.common.LocalIosPadLandscape
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
@@ -98,6 +99,7 @@ import io.github.nodyssey.ui.resources.accounts_switch
 import io.github.nodyssey.ui.resources.accounts_title
 import io.github.nodyssey.ui.resources.assets_signed_in
 import io.github.nodyssey.ui.resources.assets_signing_in
+import io.github.nodyssey.ui.resources.imagehost_title
 import io.github.nodyssey.ui.resources.lottery_title
 import io.github.nodyssey.ui.resources.lottery_unread_results
 import io.github.nodyssey.ui.resources.mail_title
@@ -141,6 +143,7 @@ import io.github.nodyssey.ui.resources.profile_tile_friends
 import io.github.nodyssey.ui.resources.profile_tile_history
 import io.github.nodyssey.ui.resources.profile_tile_invite
 import io.github.nodyssey.ui.resources.profile_tile_lucky
+import io.github.nodyssey.ui.resources.profile_tile_mail_seek
 import io.github.nodyssey.ui.resources.profile_tile_notifications
 import io.github.nodyssey.ui.resources.profile_tile_providers
 import io.github.nodyssey.ui.resources.profile_tile_ruling
@@ -247,7 +250,7 @@ internal fun RefreshOnReturnToForeground(onForeground: () -> Unit) {
  * 我的 — artboards 2b (signed in) and 9f (signed out).
  *
  * A directory, not a menu: the account sits on one card at the top — who, how much, how far to the
- * next level — and the twenty-one things it can reach are laid out below as four cards of icons, one
+ * next level — and the twenty things it can reach are laid out below as four cards of icons, one
  * tap each. The six-row list this once replaced sent half of them through an intermediate page, and
  * the hop was the whole cost of finding anything.
  *
@@ -271,7 +274,7 @@ fun ProfileScreen(
     onAttendance: () -> Unit,
     onAttendanceBoard: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 应用内更新 found something; the gear in the app bar carries the dot that leads to it. */
+    /** 应用内更新 found something; the settings gear carries the dot that leads to it. */
     hasAppUpdate: Boolean = false,
     hasUnreadLotteryResults: Boolean = false,
     hasUnreadMail: Boolean = false,
@@ -285,6 +288,7 @@ fun ProfileScreen(
     val isIosPad = LocalIosPad.current
     val allowTwoColumns =
         !isIosPad || (LocalIosPadLandscape.current ?: LocalWindowInfo.current.containerSize.let { it.width > it.height })
+    val restoredAndroidControls = LocalRestoredAndroidControls.current
     // The sign-in request now runs on this screen, so its refusals have to land here too — and
     // through [SiteErrorSnackbar], because a bare sentence is the wrong answer to a wall: 领鸡腿
     // refused with 需要确认一下你不是机器人 and nothing to press left the reader knowing what was
@@ -302,21 +306,23 @@ fun ProfileScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            BoxWithConstraints {
-                val showTitle = isIosPad && maxWidth >= WideTabMinWidth
-                ReadableTopBar(
-                    maxContentWidth = profileContentWidth(maxWidth, isIosPad, allowTwoColumns),
-                ) { barInsets ->
-                    TopAppBar(
-                        windowInsets = barInsets,
-                        title = { if (showTitle) Text(stringResource(Res.string.tab_profile)) },
-                        actions = { SettingsAction(hasAppUpdate = hasAppUpdate, onClick = destinations.settings) },
-                        colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            scrolledContainerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    )
+            if (!restoredAndroidControls) {
+                BoxWithConstraints {
+                    val showTitle = isIosPad && maxWidth >= WideTabMinWidth
+                    ReadableTopBar(
+                        maxContentWidth = profileContentWidth(maxWidth, isIosPad, allowTwoColumns),
+                    ) { barInsets ->
+                        TopAppBar(
+                            windowInsets = barInsets,
+                            title = { if (showTitle) Text(stringResource(Res.string.tab_profile)) },
+                            actions = { SettingsAction(hasAppUpdate = hasAppUpdate, onClick = destinations.settings) },
+                            colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                                scrolledContainerColor = MaterialTheme.colorScheme.background,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -333,6 +339,8 @@ fun ProfileScreen(
                 destinations = destinations,
                 hasUnreadLotteryResults = hasUnreadLotteryResults,
                 hasUnreadMail = hasUnreadMail,
+                hasAppUpdate = hasAppUpdate,
+                restoredAndroidControls = restoredAndroidControls,
                 allowTwoColumns = allowTwoColumns,
                 modifier = Modifier.padding(padding),
             )
@@ -344,6 +352,7 @@ fun ProfileScreen(
                 modifier = Modifier.padding(padding).fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (restoredAndroidControls) ProfileSettingsActionRow(hasAppUpdate, destinations.settings)
                 if (state.isLoading) {
                     LoadingState(modifier = Modifier.weight(1f))
                 } else {
@@ -373,10 +382,13 @@ fun ProfileScreen(
                 onStardust = destinations.stardust,
                 onAssets = destinations.assets,
                 onSwitchAccount = destinations.accounts,
+                onSettings = destinations.settings,
+                hasAppUpdate = hasAppUpdate,
+                restoredAndroidControls = restoredAndroidControls,
             )
         }
         val attendance: @Composable () -> Unit = { AttendanceBanner(state, onAttendance, onAttendanceBoard) }
-        val sections = profileSections(destinations, hasUnreadLotteryResults, hasUnreadMail)
+        val sections = profileSections(destinations, hasUnreadLotteryResults, hasUnreadMail, restoredAndroidControls)
         val bottom = Spacing.lg + padding.bottomWithFloatingBar()
         // Under the bottom bar rather than stopping at it — see [withoutBottom].
         BoxWithConstraints(Modifier.padding(padding.withoutBottom()).fillMaxSize()) {
@@ -487,6 +499,16 @@ private fun SettingsAction(
     }
 }
 
+@Composable
+private fun ProfileSettingsActionRow(
+    hasAppUpdate: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        SettingsAction(hasAppUpdate = hasAppUpdate, onClick = onClick)
+    }
+}
+
 /**
  * The account, on one card: who, the three balances, and how far the chicken count is from the next
  * level. The identity row opens 个人主页. Each balance opens its own ledger — 鸡腿 to 鸡腿流水, 星辰 to
@@ -501,13 +523,16 @@ private fun AccountCard(
     onStardust: () -> Unit,
     onAssets: () -> Unit,
     onSwitchAccount: (() -> Unit)?,
+    onSettings: () -> Unit,
+    hasAppUpdate: Boolean,
+    restoredAndroidControls: Boolean,
 ) {
     LayerCard(
         shape = MaterialTheme.shapes.largeIncreased,
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        IdentityRow(state, onOpenSpace, onSwitchAccount)
+        IdentityRow(state, onOpenSpace, onSwitchAccount, onSettings, hasAppUpdate, restoredAndroidControls)
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             val scheme = MaterialTheme.colorScheme
             val balances =
@@ -590,6 +615,9 @@ private fun IdentityRow(
     state: ProfileUiState,
     onOpenSpace: () -> Unit,
     onSwitchAccount: (() -> Unit)?,
+    onSettings: () -> Unit,
+    hasAppUpdate: Boolean,
+    restoredAndroidControls: Boolean,
 ) {
     // The identity opens the profile; the inline switch button consumes its own click.
     Row(
@@ -615,7 +643,14 @@ private fun IdentityRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                onSwitchAccount?.let { AccountSwitchButton(onClick = it) }
+                if (restoredAndroidControls) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        onSwitchAccount?.let { AccountSwitchButton(onClick = it, restoredAndroidControls = true) }
+                        ProfileSettingsButton(hasAppUpdate = hasAppUpdate, onClick = onSettings)
+                    }
+                } else {
+                    onSwitchAccount?.let { AccountSwitchButton(onClick = it, restoredAndroidControls = false) }
+                }
             }
             Text(
                 text = when {
@@ -637,7 +672,7 @@ private fun IdentityRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (onSwitchAccount == null) {
+        if (onSwitchAccount == null && !restoredAndroidControls) {
             PlazaIcon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
@@ -650,7 +685,7 @@ private fun IdentityRow(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AccountSwitchButton(onClick: () -> Unit) {
+private fun AccountSwitchButton(onClick: () -> Unit, restoredAndroidControls: Boolean) {
     val height = ButtonDefaults.ExtraSmallContainerHeight
     val description = stringResource(Res.string.accounts_title)
     FilledTonalButton(
@@ -661,12 +696,46 @@ private fun AccountSwitchButton(onClick: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
-        contentPadding = ButtonDefaults.contentPaddingFor(height, hasStartIcon = true),
+        contentPadding = ButtonDefaults.contentPaddingFor(height, hasStartIcon = !restoredAndroidControls),
         modifier = Modifier.heightIn(min = height).semantics { contentDescription = description },
     ) {
         PlazaIcon(PlazaIcons.SwapHoriz, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)))
-        Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(height)))
-        Text(stringResource(Res.string.accounts_switch), style = MaterialTheme.typography.labelMedium)
+        if (!restoredAndroidControls) {
+            Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(height)))
+            Text(stringResource(Res.string.accounts_switch), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ProfileSettingsButton(
+    hasAppUpdate: Boolean,
+    onClick: () -> Unit,
+) {
+    val height = ButtonDefaults.ExtraSmallContainerHeight
+    val label = stringResource(Res.string.settings_title)
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapesFor(height),
+        colors =
+        ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        contentPadding = ButtonDefaults.contentPaddingFor(height, hasStartIcon = false),
+        modifier = Modifier.heightIn(min = height).semantics { contentDescription = label },
+    ) {
+        Box {
+            PlazaIcon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)))
+            if (hasAppUpdate) {
+                UpdateDot(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 1.dp, end = 1.dp),
+                )
+            }
+        }
     }
 }
 
@@ -775,27 +844,34 @@ private data class ProfileTile(
 )
 
 /**
- * The three groups: 内容, 社区, 设置.
+ * Android keeps 内容 and 社区 as the two compact cards; other platforms retain the separate 设置 card.
  *
  * There is no 资产 group. 鸡腿流水 and 星辰流水 are the balances on the account card above, 星辰转账 is
  * the 转账 on 星辰流水, and 邀请码 — bought with chicken, but a way into the community — is in 社区.
  *
- * 社区 carries 友站, which the older boards did not draw. It was the sixth link on 社区工具, and that
- * page is not reached from here while signed in — dropping the tile would have quietly deleted the
- * destination rather than moved it.
+ * Android puts Seek 邮箱 and 图床 with 主题帖, and folds four frequently used settings into 社区.
  */
-private fun profileSections(destinations: ProfileDestinations, hasUnreadLotteryResults: Boolean, hasUnreadMail: Boolean): List<ProfileSection> =
-    listOf(
+private fun profileSections(
+    destinations: ProfileDestinations,
+    hasUnreadLotteryResults: Boolean,
+    hasUnreadMail: Boolean,
+    restoredAndroidControls: Boolean,
+): List<ProfileSection> =
+    listOfNotNull(
         ProfileSection(
             title = Res.string.profile_section_content,
             tiles =
-            listOf(
+            listOfNotNull(
                 ProfileTile(Res.string.profile_tile_topics, PlazaIcons.Article, destinations.topics),
                 ProfileTile(Res.string.profile_tile_comments, PlazaIcons.ChatBubble, destinations.comments),
                 ProfileTile(Res.string.profile_tile_collections, PlazaIcons.Bookmark, destinations.collections),
                 ProfileTile(Res.string.profile_tile_history, PlazaIcons.History, destinations.history),
                 ProfileTile(Res.string.profile_tile_following, Icons.Default.Person, destinations.following),
                 ProfileTile(Res.string.profile_tile_followers, PlazaIcons.Group, destinations.followers),
+                if (restoredAndroidControls) {
+                    ProfileTile(Res.string.profile_tile_mail_seek, Icons.Default.Email, destinations.mail, hasUnreadMail, Res.string.mail_unread)
+                } else null,
+                if (restoredAndroidControls) ProfileTile(Res.string.imagehost_title, PlazaIcons.Image, destinations.imageHost) else null,
             ),
         ),
         ProfileSection(
@@ -806,29 +882,30 @@ private fun profileSections(destinations: ProfileDestinations, hasUnreadLotteryR
                 ProfileTile(Res.string.lottery_title, PlazaIcons.Alarm, destinations.lotteryAssistant, hasUnreadLotteryResults),
                 ProfileTile(Res.string.profile_tile_lucky, PlazaIcons.Casino, destinations.lucky),
                 ProfileTile(Res.string.profile_tile_ruling, PlazaIcons.Gavel, destinations.ruling),
-                ProfileTile(Res.string.profile_tile_providers, Icons.Default.ShoppingCart, destinations.providers),
-                ProfileTile(Res.string.profile_tile_friends, PlazaIcons.Link, destinations.friends),
+                if (!restoredAndroidControls) ProfileTile(Res.string.profile_tile_providers, Icons.Default.ShoppingCart, destinations.providers) else null,
+                if (!restoredAndroidControls) ProfileTile(Res.string.profile_tile_friends, PlazaIcons.Link, destinations.friends) else null,
                 ProfileTile(Res.string.profile_tile_block, PlazaIcons.Block, destinations.blockList),
                 ProfileTile(Res.string.profile_tile_invite, PlazaIcons.ConfirmationNumber, destinations.invite),
-                ProfileTile(Res.string.mail_title, Icons.Default.Email, destinations.mail, hasUnreadMail, Res.string.mail_unread),
+                if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_account, PlazaIcons.Badge, destinations.accountSettings) else null,
+                if (restoredAndroidControls) {
+                    ProfileTile(Res.string.profile_tile_notifications, Icons.Default.Notifications, destinations.notificationSettings)
+                } else null,
+                if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_theme, PlazaIcons.Palette, destinations.themeSettings) else null,
+                if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_about, Icons.Default.Info, destinations.about) else null,
                 ProfileTile(Res.string.profile_tile_about_community, PlazaIcons.Forum, destinations.aboutCommunity),
                 destinations.vpsCalculator?.let { ProfileTile(Res.string.profile_tile_vps_calculator, PlazaIcons.Calculate, it) },
             ),
         ),
-        ProfileSection(
+        if (!restoredAndroidControls) ProfileSection(
             title = Res.string.profile_section_settings,
             tiles =
-            listOf(
+            listOfNotNull(
                 ProfileTile(Res.string.profile_tile_account, PlazaIcons.Badge, destinations.accountSettings),
-                ProfileTile(
-                    Res.string.profile_tile_notifications,
-                    Icons.Default.Notifications,
-                    destinations.notificationSettings,
-                ),
+                ProfileTile(Res.string.profile_tile_notifications, Icons.Default.Notifications, destinations.notificationSettings),
                 ProfileTile(Res.string.profile_tile_theme, PlazaIcons.Palette, destinations.themeSettings),
                 ProfileTile(Res.string.profile_tile_about, Icons.Default.Info, destinations.about),
             ),
-        ),
+        ) else null,
     )
 
 private const val PROFILE_GRID_COLUMNS = 4
@@ -932,6 +1009,8 @@ private fun SignedOutProfile(
     destinations: ProfileDestinations,
     hasUnreadLotteryResults: Boolean,
     hasUnreadMail: Boolean,
+    hasAppUpdate: Boolean,
+    restoredAndroidControls: Boolean,
     allowTwoColumns: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -998,21 +1077,22 @@ private fun SignedOutProfile(
         }
     }
     val guestTools: @Composable () -> Unit = {
-        // The four tools 9f draws, then 社区工具 itself: that page also holds 友站, 关于社区 and
-        // 邀请好友, which a guest used to reach through it and still should.
+        // 社区工具 remains the guest entry point for the extra community links.
         ProfileGridCard(
-            listOf(
+            listOfNotNull(
                 ProfileTile(Res.string.profile_tile_award, PlazaIcons.MenuBook, destinations.award),
                 ProfileTile(Res.string.profile_tile_ruling, PlazaIcons.Gavel, destinations.ruling),
                 ProfileTile(Res.string.lottery_title, PlazaIcons.Alarm, destinations.lotteryAssistant, hasUnreadLotteryResults),
                 ProfileTile(Res.string.profile_tile_lucky, PlazaIcons.Casino, destinations.lucky),
-                ProfileTile(
-                    Res.string.profile_tile_providers,
-                    Icons.Default.ShoppingCart,
-                    destinations.providers,
-                ),
+                if (!restoredAndroidControls) ProfileTile(Res.string.profile_tile_providers, Icons.Default.ShoppingCart, destinations.providers) else null,
                 ProfileTile(Res.string.profile_tools, PlazaIcons.DashboardCustomize, destinations.tools),
-                ProfileTile(Res.string.mail_title, Icons.Default.Email, destinations.mail, hasUnreadMail, Res.string.mail_unread),
+                ProfileTile(
+                    if (restoredAndroidControls) Res.string.profile_tile_mail_seek else Res.string.mail_title,
+                    Icons.Default.Email,
+                    destinations.mail,
+                    hasUnreadMail,
+                    Res.string.mail_unread,
+                ),
             ),
         )
     }
@@ -1033,11 +1113,12 @@ private fun SignedOutProfile(
                 Column(
                     modifier =
                     Modifier
-                        .weight(PROFILE_ACCOUNT_COLUMN_WEIGHT)
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 24.dp),
+                    .weight(PROFILE_ACCOUNT_COLUMN_WEIGHT)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (restoredAndroidControls) ProfileSettingsActionRow(hasAppUpdate, destinations.settings)
                     welcome()
                     benefits()
                     signIn()
@@ -1058,6 +1139,7 @@ private fun SignedOutProfile(
                 contentPadding = PaddingValues(start = LayerPageGutter, end = LayerPageGutter, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (restoredAndroidControls) item(key = "settings-action") { ProfileSettingsActionRow(hasAppUpdate, destinations.settings) }
                 item(key = "welcome") { welcome() }
                 item(key = "benefits") { benefits() }
                 item(key = "sign-in") { signIn() }

@@ -16,14 +16,11 @@ import coil3.network.cachecontrol.CacheControlCacheStrategy
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.transitionFactory
 import coil3.svg.SvgDecoder
-import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
-import io.github.nodyssey.core.Site
 import io.github.nodyssey.core.net.AppWebViewProxy
 import io.github.nodyssey.core.net.BundledEch
 import io.github.nodyssey.data.attendance.AutoAttendanceWork
 import io.github.nodyssey.data.offline.AndroidOfflineFileStore
-import io.github.nodyssey.data.offline.OfflineDownloads
 import io.github.nodyssey.data.offline.OfflineImageInterceptor
 import io.github.nodyssey.data.offline.OfflineWork
 import io.github.nodyssey.di.AndroidAppContainer
@@ -44,7 +41,7 @@ import io.github.plaza.designsys.image.LongLivedImageCacheStrategy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -58,9 +55,9 @@ open class NodysseyApp :
     SingletonImageLoader.Factory,
     Configuration.Provider {
     /** The one place the dependency graph is built. Everything else receives it. */
-    val container: AndroidAppContainer get() = sites.state.value.graph
-    lateinit var sites: SiteSwitchController<DefaultAppContainer>
-        private set
+    val container: AndroidAppContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultAppContainer(this, databases = databases)
+    }
     private val databases by lazy { AndroidSiteDatabases(this) }
 
     /**
@@ -69,13 +66,13 @@ open class NodysseyApp :
      * Robolectric, where the startup provider does not run before the Application does.
      *
      * The factory is what hands each worker its repositories out of [container]; as a lambda so the
-     * read happens when a worker is built, which is always after `onCreate` has assigned it.
+     * container is not built until WorkManager actually creates a worker.
      */
     override val workManagerConfiguration: Configuration
         get() =
             Configuration
                 .Builder()
-                .setWorkerFactory(NodysseyWorkerFactory({ container }, { !sites.state.value.switching }))
+                .setWorkerFactory(NodysseyWorkerFactory({ container }))
                 .build()
 
     /** Lives as long as the process; the launch update check and the settings watcher below use it. */
@@ -94,10 +91,8 @@ open class NodysseyApp :
      * mirror exists — see the note on it.
      */
     override fun attachBaseContext(base: Context) {
-        // 站点 before anything else, and before the graph exists: which site is active decides which
-        // *files* the graph opens — the Room database's name and the two composer stores' — so an
-        // answer that arrived any later would be an answer to a question already asked. Same reason
-        // 语言 is read here, and by the same kind of synchronous mirror. See [AndroidActiveSite].
+        // Android is NodeSeek-only. This also migrates an older install's saved site choice before
+        // the graph can open any site-specific files; old databases and drafts are left untouched.
         AndroidActiveSite.install(base)
         super.attachBaseContext(AndroidAppLanguage.wrap(base))
     }
@@ -105,15 +100,6 @@ open class NodysseyApp :
     override fun onCreate() {
         super.onCreate()
         BundledEch.install()
-        sites = SiteSwitchController(
-            initial = DefaultAppContainer(this, databases = databases),
-            siteOf = { it.site },
-            install = ActiveSite::install,
-            build = { DefaultAppContainer(this, databases = databases) },
-            retire = { it.shutdown() },
-            store = { AndroidActiveSite.store(this, it) },
-        )
-
         // Installed before anything that could crash gets to run. Chained onto whatever handler was
         // there first — the system's, which still shows the dialog and kills the process.
         Thread.setDefaultUncaughtExceptionHandler(
@@ -150,13 +136,11 @@ open class NodysseyApp :
         // exactly the case a check at screen-open misses. Scheduled unconditionally and cheap: the
         // sweep does nothing on a device that has downloaded nothing.
         OfflineWork.ensureMaintenance(this)
-        applicationScope.launch {
-            sites.state.collectLatest { state ->
-                checkNotNull(state.graph.automaticAttendance).enabled
+        container.automaticAttendance?.let { automaticAttendance ->
+            applicationScope.launch {
+                automaticAttendance.enabled
                     .distinctUntilChanged()
-                    .collect { enabled ->
-                        AutoAttendanceWork.sync(this@NodysseyApp, enabled)
-                    }
+                    .collect { enabled -> AutoAttendanceWork.sync(this@NodysseyApp, enabled) }
             }
         }
         // The scheduler follows the settings SSOT rather than being poked from the settings screen,
@@ -174,22 +158,6 @@ open class NodysseyApp :
                 .map { it.einkMode }
                 .distinctUntilChanged()
                 .collect { eink -> EinkAwareCrossfade.crossfading = !eink }
-        }
-    }
-
-    fun switchSite(site: Site) {
-        applicationScope.launch(Dispatchers.Main.immediate) {
-            if (sites.state.value.switching || site == sites.state.value.graph.site) return@launch
-            sites.switch(site)
-            OfflineWork.ensureMaintenance(this@NodysseyApp)
-            val graph = sites.state.value.graph
-            graph.runSiteWork {
-                val downloads = graph.offlineLibrary as? OfflineDownloads
-                if (downloads?.hasQueuedWork() == true) {
-                    val settings = graph.offlineLibrary.settings.first()
-                    OfflineWork.startDrain(this@NodysseyApp, settings.wifiOnly, restart = true)
-                }
-            }
         }
     }
 

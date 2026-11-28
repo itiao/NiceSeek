@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -48,7 +50,10 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,12 +65,15 @@ import io.github.nodyssey.ProfileKey
 import io.github.nodyssey.ui.common.BottomBarBand
 import io.github.nodyssey.ui.common.bottomBarInset
 import io.github.nodyssey.ui.resources.Res
+import io.github.nodyssey.ui.resources.action_create_post
+import io.github.nodyssey.ui.resources.action_search
 import io.github.nodyssey.ui.resources.tab_home
 import io.github.nodyssey.ui.resources.tab_notifications
 import io.github.nodyssey.ui.resources.tab_profile
 import io.github.plaza.designsys.component.LiquidGlassBottomTabs
 import io.github.plaza.designsys.component.LocalLiquidGlassTabScale
 import io.github.plaza.designsys.component.PlazaIcon
+import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.theme.FloatingCapsuleShape
 import io.github.plaza.designsys.theme.GlassSurfaceStyle
 import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
@@ -115,9 +123,8 @@ enum class TopLevelDestination(
  * this deliberately does not build a `NavigationBar` itself — on a tablet or an unfolded foldable a
  * bar pinned to the bottom edge is both wrong and, under targetSdk 36, unavoidable to end up in.
  *
- * Icons carry no `contentDescription` on purpose: the item merges its label into one semantics node
- * and the label is already the accessible name, so describing the icon as well makes TalkBack say
- * everything twice.
+ * When labels are shown, the suite item already exposes each label as the accessible name, so the
+ * icon does not repeat it. The Android icon-only mode gives the icon that same accessible label.
  *
  * The glyph and the label are a step under Material's (20dp, 11sp), as the Lean round's 2a draws the
  * bar. The indicator is not sized separately: Material pads it around the icon, so it shrinks with it.
@@ -129,46 +136,111 @@ fun NodysseyNavigationItems(
     // v1 does not read notifications yet, so this is always zero — the slot exists so that turning
     // them on later is a data change rather than a layout change.
     unreadCount: Int = 0,
+    showRestoredActions: Boolean = false,
+    onSearch: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
+    profileAvatarUrl: String? = null,
+    profileName: String? = null,
 ) {
-    TopLevelDestination.entries.forEach { destination ->
-        val selected = destination == current
-        NavigationSuiteItem(
-            selected = selected,
-            onClick = { onSelect(destination) },
-            icon = {
+    NavigationSuiteDestinationItem(TopLevelDestination.HOME, current, unreadCount, onSelect, showLabel = !showRestoredActions)
+    if (showRestoredActions) NavigationSuiteActionItem(Icons.Filled.Search, Res.string.action_search, onSearch, showLabel = false)
+    NavigationSuiteDestinationItem(TopLevelDestination.NOTIFICATIONS, current, unreadCount, onSelect, showLabel = !showRestoredActions)
+    if (showRestoredActions) NavigationSuiteActionItem(Icons.Filled.Edit, Res.string.action_create_post, onCreatePost, showLabel = false)
+    NavigationSuiteDestinationItem(
+        TopLevelDestination.PROFILE,
+        current,
+        unreadCount,
+        onSelect,
+        showLabel = !showRestoredActions,
+        profileAvatarUrl = profileAvatarUrl.takeIf { profileName != null },
+        profileName = profileName,
+    )
+}
+
+@Composable
+private fun NavigationSuiteDestinationItem(
+    destination: TopLevelDestination,
+    current: TopLevelDestination?,
+    unreadCount: Int,
+    onSelect: (TopLevelDestination) -> Unit,
+    showLabel: Boolean = true,
+    profileAvatarUrl: String? = null,
+    profileName: String? = null,
+) {
+    val selected = destination == current
+    val label = stringResource(destination.label)
+    NavigationSuiteItem(
+        selected = selected,
+        onClick = { onSelect(destination) },
+        icon = {
+            if (destination == TopLevelDestination.PROFILE && profileName != null) {
+                UserAvatar(
+                    url = profileAvatarUrl,
+                    name = profileName,
+                    size = NavigationIconSize,
+                    modifier = Modifier.semantics { contentDescription = label },
+                )
+            } else {
                 PlazaIcon(
                     imageVector = if (selected) destination.selectedIcon else destination.icon,
-                    contentDescription = null,
+                    contentDescription = if (showLabel) null else label,
                     modifier = Modifier.size(NavigationIconSize),
                 )
-            },
-            label = {
+            }
+        },
+        label =
+        if (showLabel) {
+            {
                 Text(
-                    text = stringResource(destination.label),
-                    // Chrome, sized with the bar rather than with the reading size.
+                    text = label,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                 )
-            },
-            badge =
-            if (destination == TopLevelDestination.NOTIFICATIONS && unreadCount > 0) {
-                { Badge { Text(unreadCount.coerceAtMost(99).toString()) } }
-            } else {
-                null
-            },
-            // Colours are left at the Material defaults deliberately. The previous hand-written set
-            // spelled out secondaryContainer / onSecondaryContainer / onSurfaceVariant — which is
-            // exactly what the defaults already resolve to off this app's own colour scheme. Saying
-            // it twice only created a second place for the rail and the bar to disagree.
-        )
-    }
+            }
+        } else {
+            null
+        },
+        badge =
+        if (destination == TopLevelDestination.NOTIFICATIONS && unreadCount > 0) {
+            { Badge { Text(unreadCount.coerceAtMost(99).toString()) } }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun NavigationSuiteActionItem(
+    icon: ImageVector,
+    label: StringResource,
+    onClick: () -> Unit,
+    showLabel: Boolean = true,
+) {
+    val labelText = stringResource(label)
+    NavigationSuiteItem(
+        selected = false,
+        onClick = onClick,
+        icon = { PlazaIcon(imageVector = icon, contentDescription = if (showLabel) null else labelText, modifier = Modifier.size(NavigationIconSize)) },
+        label =
+        if (showLabel) {
+            {
+                Text(
+                    text = labelText,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 private val NavigationIconSize = 20.dp
 private val GlassNavigationIconSize = 21.dp
+private val RestoredAndroidBottomBarIconSize = 28.dp
 
 private val GlassBottomBarShape = FloatingCapsuleShape
 private val GlassPillIndicatorShape = FloatingCapsuleShape
@@ -206,9 +278,14 @@ internal fun FloatingBottomNavigationBar(
     onSelect: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
     unreadCount: Int = 0,
+    showRestoredActions: Boolean = false,
+    onSearch: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
+    profileAvatarUrl: String? = null,
+    profileName: String? = null,
 ) {
     BottomNavigationBand(modifier) {
-        BottomNavigationTabs(current, onSelect, unreadCount)
+        BottomNavigationTabs(current, onSelect, unreadCount, showRestoredActions, onSearch, onCreatePost, profileAvatarUrl, profileName)
     }
 }
 
@@ -217,33 +294,81 @@ internal fun BottomNavigationTabs(
     current: TopLevelDestination?,
     onSelect: (TopLevelDestination) -> Unit,
     unreadCount: Int,
+    showRestoredActions: Boolean = false,
+    onSearch: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
+    profileAvatarUrl: String? = null,
+    profileName: String? = null,
 ) {
     val layers = LocalPlazaLayers.current
     val darkTheme = LocalPlazaDarkTheme.current
     val backdrop = LocalLiquidGlassBackdrop.current
     val scheme = MaterialTheme.colorScheme
     val entries = TopLevelDestination.entries
-    val selectedIndex = entries.indexOf(current)
+    val selectedIndex =
+        if (showRestoredActions) {
+            when (current) {
+                TopLevelDestination.HOME -> 0
+                TopLevelDestination.NOTIFICATIONS -> 2
+                TopLevelDestination.PROFILE -> 4
+                null -> -1
+            }
+        } else {
+            entries.indexOf(current)
+    }
+    val tabsCount = if (showRestoredActions) 5 else entries.size
+    val iconSize = if (showRestoredActions) RestoredAndroidBottomBarIconSize else GlassNavigationIconSize
+
+    fun selectAt(index: Int) {
+        if (!showRestoredActions) {
+            entries.getOrNull(index)?.let(onSelect)
+            return
+        }
+        when (index) {
+            0 -> onSelect(TopLevelDestination.HOME)
+            1 -> onSearch()
+            2 -> onSelect(TopLevelDestination.NOTIFICATIONS)
+            3 -> onCreatePost()
+            4 -> onSelect(TopLevelDestination.PROFILE)
+        }
+    }
 
     if (layers.backdropGlass && backdrop != null && isRuntimeShaderSupported()) {
         LiquidGlassBottomTabs(
             selectedIndex = selectedIndex,
-            tabsCount = entries.size,
-            onTabSelected = { index -> entries.getOrNull(index)?.let(onSelect) },
+            tabsCount = tabsCount,
+            onTabSelected = ::selectAt,
             backdrop = backdrop,
             containerColor = layers.glassNavigationContainerColor(darkTheme),
             accentColor = scheme.primary,
             darkTheme = darkTheme,
             modifier = Modifier.fillMaxWidth().fillMaxHeight(),
         ) {
-            entries.forEach { destination ->
+            if (showRestoredActions) {
+                FloatingTabItem(TopLevelDestination.HOME, current == TopLevelDestination.HOME, darkTheme, unreadCount, showLabel = false, iconSize = iconSize) { onSelect(TopLevelDestination.HOME) }
+                FloatingActionItem(Icons.Filled.Search, Res.string.action_search, darkTheme, onSearch, showLabel = false, iconSize = iconSize)
+                FloatingTabItem(TopLevelDestination.NOTIFICATIONS, current == TopLevelDestination.NOTIFICATIONS, darkTheme, unreadCount, showLabel = false, iconSize = iconSize) { onSelect(TopLevelDestination.NOTIFICATIONS) }
+                FloatingActionItem(Icons.Filled.Edit, Res.string.action_create_post, darkTheme, onCreatePost, showLabel = false, iconSize = iconSize)
                 FloatingTabItem(
-                    destination = destination,
-                    selected = destination == current,
-                    darkTheme = darkTheme,
-                    unreadCount = unreadCount,
-                    onClick = { onSelect(destination) },
-                )
+                    TopLevelDestination.PROFILE,
+                    current == TopLevelDestination.PROFILE,
+                    darkTheme,
+                    unreadCount,
+                    showLabel = false,
+                    iconSize = iconSize,
+                    avatarUrl = profileAvatarUrl.takeIf { profileName != null },
+                    avatarName = profileName,
+                ) { onSelect(TopLevelDestination.PROFILE) }
+            } else {
+                entries.forEach { destination ->
+                    FloatingTabItem(
+                        destination = destination,
+                        selected = destination == current,
+                        darkTheme = darkTheme,
+                        unreadCount = unreadCount,
+                        onClick = { onSelect(destination) },
+                    )
+                }
             }
         }
         return
@@ -277,7 +402,7 @@ internal fun BottomNavigationTabs(
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .drawBehind {
                 if (indicatorAlpha <= 0.001f) return@drawBehind
-                val n = entries.size
+                val n = tabsCount
                 val gap = TabGap.toPx()
                 val itemWidth = (size.width - gap * (n - 1)) / n
                 val left = position * (itemWidth + gap)
@@ -297,14 +422,31 @@ internal fun BottomNavigationTabs(
         horizontalArrangement = Arrangement.spacedBy(TabGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        entries.forEach { destination ->
+        if (showRestoredActions) {
+            FloatingTabItem(TopLevelDestination.HOME, current == TopLevelDestination.HOME, darkTheme, unreadCount, showLabel = false, iconSize = iconSize) { onSelect(TopLevelDestination.HOME) }
+            FloatingActionItem(Icons.Filled.Search, Res.string.action_search, darkTheme, onSearch, showLabel = false, iconSize = iconSize)
+            FloatingTabItem(TopLevelDestination.NOTIFICATIONS, current == TopLevelDestination.NOTIFICATIONS, darkTheme, unreadCount, showLabel = false, iconSize = iconSize) { onSelect(TopLevelDestination.NOTIFICATIONS) }
+            FloatingActionItem(Icons.Filled.Edit, Res.string.action_create_post, darkTheme, onCreatePost, showLabel = false, iconSize = iconSize)
             FloatingTabItem(
-                destination = destination,
-                selected = destination == current,
-                darkTheme = darkTheme,
-                unreadCount = unreadCount,
-                onClick = { onSelect(destination) },
-            )
+                TopLevelDestination.PROFILE,
+                current == TopLevelDestination.PROFILE,
+                darkTheme,
+                unreadCount,
+                showLabel = false,
+                iconSize = iconSize,
+                avatarUrl = profileAvatarUrl.takeIf { profileName != null },
+                avatarName = profileName,
+            ) { onSelect(TopLevelDestination.PROFILE) }
+        } else {
+            entries.forEach { destination ->
+                FloatingTabItem(
+                    destination = destination,
+                    selected = destination == current,
+                    darkTheme = darkTheme,
+                    unreadCount = unreadCount,
+                    onClick = { onSelect(destination) },
+                )
+            }
         }
     }
 }
@@ -315,6 +457,10 @@ private fun RowScope.FloatingTabItem(
     selected: Boolean,
     darkTheme: Boolean,
     unreadCount: Int,
+    showLabel: Boolean = true,
+    avatarUrl: String? = null,
+    avatarName: String? = null,
+    iconSize: Dp = GlassNavigationIconSize,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -343,7 +489,8 @@ private fun RowScope.FloatingTabItem(
                 interactionSource = null,
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+            .then(if (showLabel) Modifier else Modifier.semantics { contentDescription = label }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
@@ -354,22 +501,79 @@ private fun RowScope.FloatingTabItem(
                 }
             },
         ) {
-            PlazaIcon(
-                imageVector = if (selected) destination.selectedIcon else destination.icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(GlassNavigationIconSize),
+            if (destination == TopLevelDestination.PROFILE && avatarName != null) {
+                UserAvatar(url = avatarUrl, name = avatarName, size = iconSize)
+            } else {
+                PlazaIcon(
+                    imageVector = if (selected) destination.selectedIcon else destination.icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+        if (showLabel) {
+            Text(
+                text = label,
+                color = contentColor,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                maxLines = 1,
             )
         }
-        Text(
-            text = label,
-            color = contentColor,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            maxLines = 1,
-        )
+    }
+}
+
+@Composable
+private fun RowScope.FloatingActionItem(
+    icon: ImageVector,
+    labelResource: StringResource,
+    darkTheme: Boolean,
+    onClick: () -> Unit,
+    showLabel: Boolean = true,
+    iconSize: Dp = GlassNavigationIconSize,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val contentColor = scheme.onSurface.copy(alpha = if (darkTheme) 0.72f else 0.68f)
+    val label = stringResource(labelResource)
+    val dropletScale = LocalLiquidGlassTabScale.current
+
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .graphicsLayer {
+                val scale = dropletScale()
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(GlassPillIndicatorShape)
+            .selectable(
+                selected = false,
+                role = Role.Button,
+                interactionSource = null,
+                indication = null,
+                onClick = onClick,
+            )
+            .then(if (showLabel) Modifier else Modifier.semantics { contentDescription = label }),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        PlazaIcon(imageVector = icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
+        if (showLabel) {
+            Text(
+                text = label,
+                color = contentColor,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }

@@ -80,10 +80,12 @@ import io.github.nodyssey.ui.assets.PendingAttendance
 import io.github.nodyssey.ui.common.FloatingBottomBarVisibility
 import io.github.nodyssey.ui.common.LocalBottomBarPosition
 import io.github.nodyssey.ui.common.LocalBottomBarStyle
+import io.github.nodyssey.ui.common.LocalFiveItemBottomNavigation
 import io.github.nodyssey.ui.common.LocalFixedBottomBarHeight
 import io.github.nodyssey.ui.common.LocalFloatingBottomBarHeight
 import io.github.nodyssey.ui.common.LocalKeepBottomBarVisibleOnScroll
 import io.github.nodyssey.ui.common.LocalOpenNetworkCheck
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.ThreadSharedTransition
 import io.github.nodyssey.ui.common.appName
 import io.github.nodyssey.ui.common.bottomBarClearance
@@ -213,6 +215,7 @@ fun MainNavigation(
     val homeStack = rememberNavBackStack(NavKeySavedStateConfiguration, PostListKey)
     val notificationsStack = rememberNavBackStack(NavKeySavedStateConfiguration, NotificationsKey)
     val accountState = container.accountRepository?.state?.collectAsStateWithLifecycle()?.value
+    val activeAccount = accountState?.let { state -> state.accounts.firstOrNull { it.uid == state.activeUid } }
     val profileStack = rememberAccountProfileStack(container.accountRepository)
 
     /*
@@ -295,6 +298,7 @@ fun MainNavigation(
         defaultSuiteType == NavigationSuiteType.ShortNavigationBarCompact ||
             defaultSuiteType == NavigationSuiteType.ShortNavigationBarMedium ||
             defaultSuiteType == NavigationSuiteType.NavigationBar
+    val showRestoredFiveItemBar = LocalRestoredAndroidControls.current && isBottomBarLayout && !isListDetailExpanded
     val useFloatingBottomBar =
         isBottomBarLayout && (LocalFixedBottomBarHeight.current != null || LocalBottomBarStyle.current == BottomBarStyle.FLOATING)
     val bottomBarClearance = LocalBottomBarPosition.current.bottomBarClearance
@@ -657,6 +661,17 @@ fun MainNavigation(
                 current = currentTab,
                 onSelect = onSelectTab,
                 unreadCount = notificationsState.counts.all,
+                showRestoredActions = showRestoredFiveItemBar,
+                onSearch = {
+                    currentTab = TopLevelDestination.HOME
+                    homeStack.bringToTop(SearchKey())
+                },
+                onCreatePost = {
+                    currentTab = TopLevelDestination.HOME
+                    homeStack.bringToTop(PostComposerKey())
+                },
+                profileAvatarUrl = activeAccount?.avatarUrl,
+                profileName = activeAccount?.name,
             )
         },
         modifier = modifier,
@@ -726,6 +741,7 @@ fun MainNavigation(
                         // 网络自检 from any screen's network-error state — see [LocalOpenNetworkCheck].
                         LocalOpenNetworkCheck provides { openNetworkCheck() },
                         LocalKeepBottomBarVisibleOnScroll provides (touchExploration || isListDetailExpanded),
+                        LocalFiveItemBottomNavigation provides showRestoredFiveItemBar,
                         // 测评对比 from any report card's 对比 (n), onto whichever tab the card is in.
                         LocalOpenReportCompare provides { openReportCompare() },
                         // 表情管理, 添加表情 and 图床 from an editor's emoji panel, onto whichever tab the editor is in.
@@ -759,6 +775,17 @@ fun MainNavigation(
                         current = currentTab,
                         onSelect = onSelectTab,
                         unreadCount = notificationsState.counts.all,
+                        showRestoredActions = showRestoredFiveItemBar,
+                        onSearch = {
+                            currentTab = TopLevelDestination.HOME
+                            homeStack.bringToTop(SearchKey())
+                        },
+                        onCreatePost = {
+                            currentTab = TopLevelDestination.HOME
+                            homeStack.bringToTop(PostComposerKey())
+                        },
+                        profileAvatarUrl = activeAccount?.avatarUrl,
+                        profileName = activeAccount?.name,
                     )
                 }
             }

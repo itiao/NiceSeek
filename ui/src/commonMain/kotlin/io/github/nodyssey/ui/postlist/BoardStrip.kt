@@ -12,6 +12,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,9 +41,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -73,6 +76,7 @@ import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -84,12 +88,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.nodyssey.data.Board
+import io.github.nodyssey.model.FeedSort
+import io.github.nodyssey.ui.common.FeedSortOrder
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
+import io.github.nodyssey.ui.common.SortMenuItem
 import io.github.nodyssey.ui.common.boardFamilyColors
 import io.github.nodyssey.ui.common.boardFamilyOf
 import io.github.nodyssey.ui.common.longPressToEdit
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_hide_all_boards
 import io.github.nodyssey.ui.resources.action_show_all_boards
+import io.github.nodyssey.ui.resources.action_sort
 import io.github.nodyssey.ui.resources.board_admin_only
 import io.github.nodyssey.ui.resources.board_edit_done
 import io.github.nodyssey.ui.resources.board_edit_hint
@@ -141,9 +150,13 @@ internal fun BoardStrip(
     highlightedSlug: String?,
     onBoardClick: (String?) -> Unit,
     onArrangementChange: (order: List<String>, parked: Set<String>) -> Unit,
+    sort: FeedSort = FeedSort.LAST_REPLY,
+    onSortChange: (FeedSort) -> Unit = {},
+    showSortOnLongPress: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var sortMenuOpen by rememberSaveable { mutableStateOf(false) }
     val rowState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
 
@@ -300,7 +313,19 @@ internal fun BoardStrip(
                         .padding(end = ToggleEndInset),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BoardToggle(expanded = expanded, onClick = { expanded = !expanded })
+                    BoardToggle(
+                        expanded = expanded,
+                        onClick = { expanded = !expanded },
+                        onLongClick = if (showSortOnLongPress) ({ sortMenuOpen = true }) else null,
+                    )
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                        FeedSortOrder.forEach { order ->
+                            SortMenuItem(order, sort) {
+                                onSortChange(it)
+                                sortMenuOpen = false
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -355,22 +380,29 @@ private fun BoardEditHeader(
  * is clipped to the shape it draws instead of spilling above and below the pill.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun BoardToggle(
     expanded: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val layers = LocalPlazaLayers.current
-    FilledTonalIconButton(
-        onClick = onClick,
-        // 墨水屏 draws the raised tone as the page's own paper, and the outline is all that shows a
-        // key there.
-        modifier = Modifier.size(width = ToggleWidth, height = PillHeight).cardBorder(layers, PillShape),
-        shape = PillShape,
-        colors =
-        IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = layers.raised,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    val sortLabel = stringResource(Res.string.action_sort)
+    // Material's IconButton has no long-click callback; use its same raised/outlined pill treatment
+    // with Compose's combined click gesture so Android can expose sorting without a second control.
+    Box(
+        modifier = Modifier
+            .size(width = ToggleWidth, height = PillHeight)
+            .clip(PillShape)
+            .background(layers.raised)
+            .cardBorder(layers, PillShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = sortLabel.takeIf { onLongClick != null },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         // The two states through one hole, so they trade places rather than cut. The specs are read
         // out here because a transition spec is not a composable scope.
@@ -742,6 +774,7 @@ private fun BoardPill(
     editing: Boolean = false,
     fillWidth: Boolean = false,
 ) {
+    val iconOnly = LocalRestoredAndroidControls.current
     val colors =
         if (board.slug == null) {
             PlazaChipDefaults.filterChipColors()
@@ -761,12 +794,20 @@ private fun BoardPill(
         selected = selected,
         onClick = onClick,
         label = {
-            Text(
-                text = board.title,
-                style = pillLabelStyle(selected),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (iconOnly) {
+                PlazaIcon(
+                    imageVector = BoardIcons.forSlug(board.slug),
+                    contentDescription = board.title,
+                    modifier = Modifier.size(BOARD_GLYPH_SIZE),
+                )
+            } else {
+                Text(
+                    text = board.title,
+                    style = pillLabelStyle(selected),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         // A chip reads as "select this"; while editing its tap does something else, and TalkBack says
         // what. A null action keeps the chip's own, and only names it.
@@ -792,7 +833,7 @@ private fun BoardPill(
             // after. Described rather than decorative: the warning is the whole point of the icon,
             // and it is nowhere else in the chip, so leaving it null hides the restriction from
             // TalkBack.
-            board.adminOnly -> {
+            board.adminOnly && !(iconOnly && board.slug == "inside") -> {
                 {
                     PlazaIcon(
                         Icons.Default.Lock,
@@ -830,6 +871,7 @@ private fun ParkedBoardChip(
     val parked = stringResource(Res.string.board_parked)
     val restore = stringResource(Res.string.board_restore)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val iconOnly = LocalRestoredAndroidControls.current
     // The dash goes on a box around the chip, not on the chip's own modifier: that modifier sits
     // outside the chip's 48dp touch-target padding, so a line drawn there traces the touch target —
     // taller than the pill, and into the row below.
@@ -849,7 +891,13 @@ private fun ParkedBoardChip(
     ) {
         AssistChip(
             onClick = onClick,
-            label = { Text(text = board.title, style = pillLabelStyle(selected = false), maxLines = 1) },
+            label = {
+                if (iconOnly) {
+                    PlazaIcon(BoardIcons.forSlug(board.slug), contentDescription = null, modifier = Modifier.size(BOARD_GLYPH_SIZE))
+                } else {
+                    Text(text = board.title, style = pillLabelStyle(selected = false), maxLines = 1)
+                }
+            },
             leadingIcon = {
                 PlazaIcon(
                     if (board.adminOnly) Icons.Default.Lock else Icons.Default.Add,
@@ -961,9 +1009,8 @@ private val PILL_LABEL_LINE_HEIGHT = 18.sp
 private val ToggleSlotWidth = ToggleWidth + ToggleEndInset + PillGap
 
 private val COLLAPSED_FADE_WIDTH = 10.dp
-
 private val PILL_ICON_SIZE = 16.dp
-
+private val BOARD_GLYPH_SIZE = 16.dp
 private const val DRAG_SCALE = 1.06f
 private const val DRAG_TILT_DEGREES = -3f
 private val DRAG_ELEVATION = 8.dp

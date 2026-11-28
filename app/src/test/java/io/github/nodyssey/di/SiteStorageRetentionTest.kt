@@ -13,7 +13,6 @@ import io.github.nodyssey.data.local.UserNoteEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,70 +23,44 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class SiteStorageRetentionTest {
     @Test
-    fun `round trips reuse each sites draft files without overwriting the same post id`() = runTest {
+    fun `NodeSeek draft stores keep the existing files and reuse their instances`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val draftKey = stringPreferencesKey("draft-123")
-        val nsReply = context.commentComposerDataStore(Site.NODESEEK)
-        val nsPost = context.postComposerDataStore(Site.NODESEEK)
-        nsReply.edit { it[draftKey] = "NodeSeek reply" }
-        nsPost.edit { it[draftKey] = "NodeSeek post" }
-        val dfReply = context.commentComposerDataStore(Site.DEEPFLOOD)
-        val dfPost = context.postComposerDataStore(Site.DEEPFLOOD)
-        assertNotSame(nsReply, dfReply)
-        assertEquals(null, dfReply.data.first()[draftKey])
-        dfReply.edit { it[draftKey] = "DeepFlood reply" }
-        dfPost.edit { it[draftKey] = "DeepFlood post" }
+        val replyStore = context.commentComposerDataStore()
+        val postStore = context.postComposerDataStore()
+        replyStore.edit { it[draftKey] = "NodeSeek reply" }
+        postStore.edit { it[draftKey] = "NodeSeek post" }
+
         repeat(3) {
-            assertSame(nsReply, context.commentComposerDataStore(Site.NODESEEK))
-            assertEquals("NodeSeek reply", context.commentComposerDataStore(Site.NODESEEK).data.first()[draftKey])
-            assertEquals("NodeSeek post", context.postComposerDataStore(Site.NODESEEK).data.first()[draftKey])
-            assertEquals("DeepFlood reply", context.commentComposerDataStore(Site.DEEPFLOOD).data.first()[draftKey])
-            assertEquals("DeepFlood post", context.postComposerDataStore(Site.DEEPFLOOD).data.first()[draftKey])
+            assertSame(replyStore, context.commentComposerDataStore())
+            assertSame(postStore, context.postComposerDataStore())
+            assertEquals("NodeSeek reply", context.commentComposerDataStore().data.first()[draftKey])
+            assertEquals("NodeSeek post", context.postComposerDataStore().data.first()[draftKey])
         }
     }
 
     @Test
-    fun `returning to a site reuses its database and keeps overlapping user ids separate`() = runTest {
+    fun `NodeSeek database handle retains notes reading marks and positions`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databases = AndroidSiteDatabases(context)
-        val ns = databases.get(Site.NODESEEK)
-        val df = databases.get(Site.DEEPFLOOD)
+        val database = databases.get(Site.NODESEEK)
         try {
-            ns.userNoteDao().upsert(UserNoteEntity(42, "NodeSeek note", 100))
-            df.userNoteDao().upsert(UserNoteEntity(42, "DeepFlood note", 200))
-            ReadingHistoryAccounts(ns).apply {
+            database.userNoteDao().upsert(UserNoteEntity(42, "NodeSeek note", 100))
+            ReadingHistoryAccounts(database).apply {
                 activateSession(true, 101)
                 identify(101, 42)
             }
-            ReadingHistoryAccounts(df).apply {
-                activateSession(true, 202)
-                identify(202, 42)
-            }
-            ns.readMarkDao().upsert(ReadMarkEntity(123, 100, 23, title = "NodeSeek thread"))
-            df.readMarkDao().upsert(ReadMarkEntity(123, 200, 4, title = "DeepFlood thread"))
-            ns.readingPositionDao().upsert(ReadingPositionEntity(123, 3, "#23", 100))
-            df.readingPositionDao().upsert(ReadingPositionEntity(123, 1, "#4", 200))
+            database.readMarkDao().upsert(ReadMarkEntity(123, 100, 23, title = "NodeSeek thread"))
+            database.readingPositionDao().upsert(ReadingPositionEntity(123, 3, "#23", 100))
+
             repeat(3) {
-                assertSame(ns, databases.get(Site.NODESEEK))
-                assertSame(df, databases.get(Site.DEEPFLOOD))
+                assertSame(database, databases.get(Site.NODESEEK))
                 assertEquals("NodeSeek note", databases.get(Site.NODESEEK).userNoteDao().observeAll().first().single().note)
-                assertEquals("DeepFlood note", databases.get(Site.DEEPFLOOD).userNoteDao().observeAll().first().single().note)
-                ReadingHistoryAccounts(ns).apply {
-                    activateSession(true, 101)
-                    identify(101, 42)
-                }
-                ReadingHistoryAccounts(df).apply {
-                    activateSession(true, 202)
-                    identify(202, 42)
-                }
-                assertEquals("NodeSeek thread", ns.readMarkDao().find(123)?.title)
-                assertEquals("DeepFlood thread", df.readMarkDao().find(123)?.title)
-                assertEquals("#23", ns.readingPositionDao().find(123)?.floor)
-                assertEquals("#4", df.readingPositionDao().find(123)?.floor)
+                assertEquals("NodeSeek thread", database.readMarkDao().find(123)?.title)
+                assertEquals("#23", database.readingPositionDao().find(123)?.floor)
             }
         } finally {
-            ns.close()
-            df.close()
+            database.close()
         }
     }
 }

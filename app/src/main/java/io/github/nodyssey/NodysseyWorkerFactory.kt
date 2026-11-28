@@ -29,7 +29,6 @@ import kotlinx.coroutines.ensureActive
  */
 class NodysseyWorkerFactory(
     private val container: () -> AndroidAppContainer,
-    private val isReady: () -> Boolean = { true },
 ) : WorkerFactory() {
     override fun createWorker(
         appContext: Context,
@@ -47,8 +46,8 @@ class NodysseyWorkerFactory(
             return null
         }
         val container = container()
-        if (!isReady() || !container.isActive) return SiteSwitchRetryWorker(appContext, workerParameters)
-        return SiteScopedWorker(appContext, workerParameters, container) {
+        if (!container.isActive) return InactiveContainerRetryWorker(appContext, workerParameters)
+        return ContainerScopedWorker(appContext, workerParameters, container) {
             when (workerClassName) {
                 OfflineDownloadWorker::class.qualifiedName ->
                     OfflineDownloadWorker(
@@ -90,14 +89,14 @@ class NodysseyWorkerFactory(
 
                 // Not an error: null sends WorkManager down its reflective default path, which is the
                 // right answer for a worker some library enqueued for itself.
-                else -> error("Unsupported site worker")
+                else -> error("Unsupported worker")
             }
         }
     }
 }
 
-/** Cancelling a graph also waits for its workers before ActiveSite can change underneath them. */
-private class SiteScopedWorker(
+/** A worker created just as its container is retired is retried with the next live container. */
+private class ContainerScopedWorker(
     context: Context,
     parameters: WorkerParameters,
     private val container: AndroidAppContainer,
@@ -111,6 +110,10 @@ private class SiteScopedWorker(
     }
 }
 
-private class SiteSwitchRetryWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+/** WorkManager reconstructs this when a previously scheduled worker reaches a retired container. */
+private class InactiveContainerRetryWorker(
+    context: Context,
+    parameters: WorkerParameters,
+) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = Result.retry()
 }

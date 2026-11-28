@@ -1,6 +1,9 @@
 package io.github.nodyssey.ui.postdetail
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.nodyssey.ui.common.BottomBarBand
 import io.github.nodyssey.ui.common.FloatingBottomBarVisibility
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PlazaSheet
 import io.github.nodyssey.ui.common.bottomBarInset
 import io.github.nodyssey.ui.resources.Res
@@ -56,6 +61,8 @@ import io.github.nodyssey.ui.resources.post_floor_jump
 import io.github.nodyssey.ui.resources.post_floor_position
 import io.github.nodyssey.ui.resources.post_floor_range
 import io.github.nodyssey.ui.resources.post_open_original
+import io.github.nodyssey.ui.resources.post_reading_android_main_post
+import io.github.nodyssey.ui.resources.post_reading_android_main_post_description
 import io.github.nodyssey.ui.resources.post_reading_original
 import io.github.nodyssey.ui.resources.post_reading_original_position
 import io.github.nodyssey.ui.resources.post_reply_action
@@ -83,6 +90,7 @@ internal fun ThreadReadingControls(
     currentFloor: Int,
     lastFloor: Int?,
     onJump: () -> Unit,
+    onReturnToMainPost: () -> Unit = onJump,
     onReply: () -> Unit,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
@@ -95,18 +103,20 @@ internal fun ThreadReadingControls(
         FloatingBottomBarVisibility(visibleState = visibility, modifier = modifier) {
             // Include the safe area in the sliding content so the row starts below the screen,
             // not partly visible in the home-indicator area before its entrance.
-            ThreadReadingControlsRow(currentFloor, lastFloor, onJump, onReply, Modifier.padding(bottom = inset))
+            ThreadReadingControlsRow(currentFloor, lastFloor, onJump, onReturnToMainPost, onReply, Modifier.padding(bottom = inset))
         }
     } else if (visible) {
-        ThreadReadingControlsRow(currentFloor, lastFloor, onJump, onReply, modifier.padding(bottom = inset))
+        ThreadReadingControlsRow(currentFloor, lastFloor, onJump, onReturnToMainPost, onReply, modifier.padding(bottom = inset))
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThreadReadingControlsRow(
     currentFloor: Int,
     lastFloor: Int?,
     onJump: () -> Unit,
+    onReturnToMainPost: () -> Unit,
     onReply: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -114,7 +124,11 @@ private fun ThreadReadingControlsRow(
     val darkTheme = LocalPlazaDarkTheme.current
     val einkMode = LocalEinkMode.current
     val backdrop = LocalLiquidGlassBackdrop.current
-    val positionLabel = if (currentFloor == 0) {
+    val restoredAndroidControls = LocalRestoredAndroidControls.current
+    val floorJumpLabel = stringResource(Res.string.post_floor_jump)
+    val positionLabel = if (restoredAndroidControls) {
+        stringResource(Res.string.post_reading_android_main_post_description)
+    } else if (currentFloor == 0) {
         stringResource(Res.string.post_reading_original_position)
     } else {
         stringResource(Res.string.post_floor_position, currentFloor)
@@ -124,13 +138,18 @@ private fun ThreadReadingControlsRow(
             Modifier.fillMaxWidth().padding(horizontal = 60.dp).align(Alignment.Center),
             contentAlignment = Alignment.Center,
         ) {
-            val positionText = if (currentFloor == 0) stringResource(Res.string.post_reading_original) else "$currentFloor / ${lastFloor ?: "…"}"
+            val positionText = if (restoredAndroidControls) {
+                stringResource(Res.string.post_reading_android_main_post)
+            } else if (currentFloor == 0) {
+                stringResource(Res.string.post_reading_original)
+            } else {
+                "$currentFloor / ${lastFloor ?: "…"}"
+            }
             AdaptiveGlassButton(
-                action = GlassAction(positionLabel, onJump, title = positionText),
+                action = GlassAction(positionLabel, if (restoredAndroidControls) onReturnToMainPost else onJump, title = positionText),
                 modifier = Modifier.widthIn(min = 104.dp).heightIn(min = 48.dp),
             ) {
                 Surface(
-                    onClick = onJump,
                     modifier = Modifier
                         .widthIn(min = 104.dp)
                         .heightIn(min = 48.dp)
@@ -150,6 +169,18 @@ private fun ThreadReadingControlsRow(
                                 Modifier
                             },
                         )
+                        .then(
+                            if (restoredAndroidControls) {
+                                Modifier.combinedClickable(
+                                    role = Role.Button,
+                                    onClick = onReturnToMainPost,
+                                    onLongClick = onJump,
+                                    onLongClickLabel = floorJumpLabel,
+                                )
+                            } else {
+                                Modifier.clickable(role = Role.Button, onClick = onJump)
+                            },
+                        )
                         .semantics { contentDescription = positionLabel },
                     shape = FloatingCapsuleShape,
                     color = if (layers.backdropGlass) Color.Transparent else layers.raised,
@@ -157,7 +188,7 @@ private fun ThreadReadingControlsRow(
                 ) {
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            if (currentFloor == 0) stringResource(Res.string.post_reading_original) else "$currentFloor / ${lastFloor ?: "…"}",
+                            positionText,
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
                             maxLines = 1,
                         )
