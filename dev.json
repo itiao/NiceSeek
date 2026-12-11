@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "channel": "dev",
+  "versionName": "1.4.2",
+  "tag": "v1.4.2",
+  "publishedOn": "2026-12-11",
+  "notes": "本次更新优化 Android 个人页布局，并加强验证与网络设置的稳定性。\n\n### 改进\n\n- 「我的」页鸡腿、星辰、等级三张卡片固定为 50dp，文字垂直居中；签到状态异步变化时保持高度稳定。\n\n### 修复\n\n- 加强 Android 人机验证及账号 Cookie 切换的失败恢复和清理处理，并修正探针验证页的来源路由。\n- 加密 DNS 设置仍可使用，但默认关闭；缺少已保存开关时使用手机网络 DNS。\n- 修正系统繁体中文地区下的语言匹配，避免选择未随应用打包的繁体资源。\n\n**完整更新记录**：https://github.com/itiao/NiceSeek/compare/v1.4.1...v1.4.2",
+  "apk": {
+    "name": "NiceSeek-v1.4.2.apk",
+    "url": "https://github.com/itiao/NiceSeek/releases/download/v1.4.2/NiceSeek-v1.4.2.apk",
+    "sizeBytes": 12906226,
+    "sha256": "0fa0f54b012bb338d316d7f92b6b38141a85624fc15eb96a4d910c6f21d97641"
+  },
+  "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.2"
+}
