@@ -78,6 +78,9 @@ interface CollectedPostMetaStore {
      */
     suspend fun rememberCollection(metas: List<CollectedPostMeta>)
 
+    /** Records one server page at its known offset while preserving the unseen cached tail. */
+    suspend fun rememberCollectionPage(metas: List<CollectedPostMeta>, offset: Int, endReached: Boolean)
+
     /** Records a fetched prefix without unlisting any of the unseen tail. */
     suspend fun rememberCollectionPrefix(metas: List<CollectedPostMeta>)
 
@@ -116,6 +119,12 @@ class RoomCollectedPostMetaStore(
         // has just established, and returning early here would leave the old list on screen forever.
         dao.replaceCollection(metas.map { it.toEntity(now) }, now)
         dao.trimTo(MAX_REMEMBERED)
+    }
+
+    override suspend fun rememberCollectionPage(metas: List<CollectedPostMeta>, offset: Int, endReached: Boolean) {
+        val now = clock.nowMillis()
+        dao.rememberCollectionPage(metas.map { it.toEntity(now) }, offset, endReached, now)
+        if (endReached) dao.trimTo(MAX_REMEMBERED)
     }
 
     override suspend fun rememberCollectionPrefix(metas: List<CollectedPostMeta>) {

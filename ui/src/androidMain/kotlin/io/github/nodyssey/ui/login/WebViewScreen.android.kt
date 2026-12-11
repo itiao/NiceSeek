@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -48,6 +49,7 @@ import io.github.nodyssey.ui.resources.action_retry
 import io.github.nodyssey.ui.resources.proxy_webview_unavailable
 import io.github.nodyssey.ui.resources.webview_load_failed
 import io.github.plaza.core.net.UserAgent
+import io.github.plaza.core.net.WebViewRequestRoute
 import io.github.plaza.core.net.resolveUserAgent
 import io.github.plaza.designsys.component.PlazaBackHandler
 import kotlinx.coroutines.delay
@@ -74,24 +76,32 @@ actual fun WebViewRoute(
     modifier: Modifier,
     isBound: (suspend () -> Boolean)?,
 ) {
-    if (!NodeSeekSite.isTrustedWebViewUrl(url)) {
+    val startAllowed =
+        if (goal == WebViewGoal.PROBE_CHALLENGE) {
+            probeChallengeOrigin(url)?.let { isProbeChallengeNavigationAllowed(it, url) } == true
+        } else {
+            NodeSeekSite.isTrustedWebViewUrl(url)
+        }
+    if (!startAllowed) {
         // A restored or malformed navigation key must fail closed. Authentication WebViews are never
         // allowed to become a general browser merely because a string reached the back stack.
         LaunchedEffect(url) {
-            onOpenExternal(url)
+            if (goal != WebViewGoal.PROBE_CHALLENGE) onOpenExternal(url)
             onClose()
         }
         return
     }
 
     val baseline = remember { session.peek() }
-    val policy = remember(goal, session, baseline, isBound) { webViewPolicy(goal, session, baseline, isBound) }
+    val policy = remember(goal, session, baseline, isBound, url) {
+        webViewPolicy(goal, session, baseline, isBound, challengeUrl = url)
+    }
 
     DisposableEffect(Unit) {
         // Publishing happens here and nowhere else. The whole session change — cache invalidation, the
         // feed reload — lands after this screen is gone, so nothing fires a request at NodeSeek while
         // the user is still working through a Cloudflare challenge.
-        onDispose { session.sync() }
+        onDispose { if (goal != WebViewGoal.PROBE_CHALLENGE) session.sync() }
     }
 
     WebViewScreen(
@@ -159,7 +169,8 @@ internal fun WebViewScreen(
     onGoalReached: (() -> Unit)? = null,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var popup by remember { mutableStateOf<WebView?>(null) }
+    var webViewSession by remember { mutableStateOf<WebViewRequestRoute.Session?>(null) }
+    var popup by remember { mutableStateOf<Pair<WebView, WebViewRequestRoute.Session>?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -263,7 +274,7 @@ internal fun WebViewScreen(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     WebView(context).apply {
-                        configureForNodeSeek(
+                        webViewSession = configureForNodeSeek(
                             userAgent = userAgent,
                             staysHere = { staysHere(it) },
                             openExternal = { openExternal(it) },
@@ -282,7 +293,10 @@ internal fun WebViewScreen(
                                 loading = false
                                 loadFailed = true
                             },
-                            onOpenPopup = { child -> popup = child },
+                            onOpenPopup = { child, childSession ->
+                                popup?.second?.release()
+                                popup = child to childSession
+                            },
                             onClosePopup = { popup = null },
                             onBlockedNavigation = { openExternal(it) },
                         )
@@ -293,6 +307,8 @@ internal fun WebViewScreen(
                 onRelease = { view ->
                     // Last chance to persist, and the only place the WebView gets torn down — one
                     // undestroyed WebView holds on to its whole rendering stack.
+                    webViewSession?.release()
+                    webViewSession = null
                     CookieManager.getInstance().flush()
                     webView = null
                     view.stopLoading()
@@ -304,11 +320,12 @@ internal fun WebViewScreen(
             // so a WebView that quietly turns that into a same-window navigation loses the opener and
             // the binding never lands. Drawn over the page it belongs to, and dismissed by the same
             // `window.close()` the widget already calls.
-            popup?.let { child ->
+            popup?.let { (child, childSession) ->
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { child },
                     onRelease = { view ->
+                        childSession.release()
                         CookieManager.getInstance().flush()
                         view.stopLoading()
                         view.destroy()
@@ -364,7 +381,7 @@ private fun WebView.configureForNodeSeek(
     onPageLoaded: (WebView) -> Unit,
     onPageLoadStarted: () -> Unit,
     onPageLoadFailed: () -> Unit,
-    onOpenPopup: (WebView) -> Unit,
+    onOpenPopup: (WebView, WebViewRequestRoute.Session) -> Unit,
     onClosePopup: () -> Unit,
     /**
      * What happens to a navigation that reached `onPageStarted` without passing [staysHere] — see
@@ -372,7 +389,7 @@ private fun WebView.configureForNodeSeek(
      * additionally closes itself, because a popup with nothing to show is not a screen to leave up.
      */
     onBlockedNavigation: (String) -> Unit,
-) {
+): WebViewRequestRoute.Session {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.allowFileAccess = false
@@ -403,7 +420,7 @@ private fun WebView.configureForNodeSeek(
             val host = view ?: return false
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
             val child = WebView(host.context)
-            child.configureForNodeSeek(
+            val childSession = child.configureForNodeSeek(
                 userAgent = userAgent,
                 staysHere = staysHere,
                 openExternal = openExternal,
@@ -420,7 +437,7 @@ private fun WebView.configureForNodeSeek(
                     openExternal(url)
                 },
             )
-            onOpenPopup(child)
+            onOpenPopup(child, childSession)
             transport.webView = child
             resultMsg.sendToTarget()
             return true
@@ -430,7 +447,12 @@ private fun WebView.configureForNodeSeek(
             onClosePopup()
         }
     }
+    WebViewRequestRoute.hookServiceWorkers()
+    val routeSession = WebViewRequestRoute.prepare(this)
     webViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+            routeSession.intercept(request)
+
         override fun shouldOverrideUrlLoading(
             view: WebView?,
             request: WebResourceRequest?,
@@ -481,7 +503,28 @@ private fun WebView.configureForNodeSeek(
             request: WebResourceRequest?,
             error: android.webkit.WebResourceError?,
         ) {
-            if (request?.isForMainFrame == true) onPageLoadFailed()
+            if (request?.isForMainFrame == true) {
+                WebViewDiagnosticLog.record("load-error", request.url.toString(), error?.errorCode ?: 0)
+                onPageLoadFailed()
+            }
+        }
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: android.webkit.WebResourceResponse?,
+        ) {
+            if (request?.isForMainFrame == true) {
+                WebViewDiagnosticLog.record("http-error", request.url.toString(), errorResponse?.statusCode ?: 0)
+            }
+        }
+        override fun onReceivedSslError(
+            view: WebView?,
+            handler: android.webkit.SslErrorHandler?,
+            error: android.net.http.SslError?,
+        ) {
+            WebViewDiagnosticLog.record("tls-error", error?.url.orEmpty(), error?.primaryError ?: 0)
+            handler?.cancel()
         }
     }
+    return routeSession
 }

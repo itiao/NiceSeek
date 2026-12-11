@@ -476,6 +476,23 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
     }
 
     @Test
+    fun `own floor edit action shows only icon while preserving accessibility label`() {
+        val state = jumpedState(
+            floors = listOf(1),
+            page = 1,
+            body = content("opening post", author = "op", reactions = PostReactions(), floor = "#0"),
+        ).copy(
+            comments = listOf(
+                content("my floor", author = "tester", floor = "#1", reactions = PostReactions()).copy(isMine = true),
+            ),
+        )
+        setScreen(state)
+
+        composeRule.onAllNodesWithContentDescription("编辑").assertCountEquals(1)
+        composeRule.onAllNodesWithText("编辑", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
     fun `restored Android reading button returns to the main post on tap and opens floor chooser on hold`() {
         val requestedFloors = mutableListOf<String>()
         setScreen(

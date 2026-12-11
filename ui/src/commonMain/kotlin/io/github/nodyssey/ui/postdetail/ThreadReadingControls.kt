@@ -90,9 +90,9 @@ internal fun ThreadReadingControls(
     currentFloor: Int,
     lastFloor: Int?,
     onJump: () -> Unit,
-    onReturnToMainPost: () -> Unit = onJump,
     onReply: () -> Unit,
     modifier: Modifier = Modifier,
+    onReturnToMainPost: () -> Unit = onJump,
     visible: Boolean = true,
     bottomInset: Dp = 0.dp,
 ) {

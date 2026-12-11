@@ -14,7 +14,7 @@ import io.github.nodyssey.model.FeedSort
  *
  * It is owned by `MainNavigation` rather than by the screen for the reason the single state was: a
  * compact `NavDisplay` removes the list while a thread is on screen, so the positions have to
- * outlive that composition. Held here rather than in the ViewModel because a `LazyListState` is a
+ * outlive that composition. Held here rather than in the ViewModel because a [LazyListState] is a
  * property of the list on screen and not of the data behind it.
  *
  * 排序 is part of the identity because the two orders are two different feeds — the row a reader was
@@ -24,8 +24,9 @@ import io.github.nodyssey.model.FeedSort
 class HomeFeedStates private constructor(
     private var sort: FeedSort?,
     private val states: MutableMap<String, LazyListState>,
+    private val feedsWithRows: MutableSet<String>,
 ) {
-    constructor() : this(null, mutableMapOf())
+    constructor() : this(null, mutableMapOf(), mutableSetOf())
 
     /** [slug]'s list state under [sort], created on first use. */
     fun listState(
@@ -38,6 +39,30 @@ class HomeFeedStates private constructor(
         }
         return states.getOrPut(slug ?: FRONT_PAGE_KEY) { LazyListState() }
     }
+
+    /** Whether this exact feed has already displayed rows in the current navigation session. */
+    fun hasDisplayedPosts(
+        slug: String?,
+        sort: FeedSort,
+    ): Boolean = feedKey(slug, sort) in feedsWithRows
+
+    /** Remembers that this feed delivered rows, without retaining a second copy of its posts. */
+    fun markDisplayedPosts(
+        slug: String?,
+        sort: FeedSort,
+    ) {
+        feedsWithRows += feedKey(slug, sort)
+    }
+
+    /** Clears the hint after a completed refresh confirms that the feed is now empty. */
+    fun clearDisplayedPosts(
+        slug: String?,
+        sort: FeedSort,
+    ) {
+        feedsWithRows -= feedKey(slug, sort)
+    }
+
+    private fun feedKey(slug: String?, sort: FeedSort): String = "${sort.name}:" + (slug ?: FRONT_PAGE_KEY)
 
     companion object {
         /**
@@ -68,7 +93,7 @@ class HomeFeedStates private constructor(
                             states[key] = LazyListState(index, offset)
                         }
                     }
-                    HomeFeedStates(sort, states)
+                    HomeFeedStates(sort, states, mutableSetOf())
                 },
             )
     }

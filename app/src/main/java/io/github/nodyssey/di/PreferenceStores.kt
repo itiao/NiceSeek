@@ -91,3 +91,12 @@ internal val Context.mailDataStore: DataStore<Preferences> by preferencesDataSto
 private val Context.legacyNodeImageDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "nodeimage",
 )
+
+/** Monitor panel configuration and snapshots. */
+internal val Context.serverProbeDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "server-probes",
+)
+/** Authenticated panel credentials and private snapshots; values are encrypted with SecretCipher. */
+internal val Context.probeCredentialsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "server-probe-credentials",
+)

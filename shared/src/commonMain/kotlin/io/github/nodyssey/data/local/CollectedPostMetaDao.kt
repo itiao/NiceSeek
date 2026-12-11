@@ -65,6 +65,34 @@ interface CollectedPostMetaDao {
         )
     }
 
+    /** Records one server page in collection order without discarding an unseen cached tail. */
+    @Transaction
+    suspend fun rememberCollectionPage(
+        rows: List<CollectedPostMetaEntity>,
+        offset: Int,
+        endReached: Boolean,
+        nowMillis: Long,
+    ) {
+        if (endReached) unlistFrom(offset)
+        if (!endReached && rows.isNotEmpty()) {
+            rows.chunked(500).forEach { page -> unlist(page.map { it.postId }) }
+            val end = offset + rows.size
+            val firstTail = firstOrderFrom(offset)
+            if (firstTail != null && firstTail < end) shiftTail(firstTail, end - firstTail)
+        }
+        remember(rows, nowMillis)
+        rows.forEachIndexed { index, row -> setOrder(row.postId, offset + index) }
+    }
+
+    @Query("SELECT MIN(listedOrder) FROM collected_post_meta WHERE listedOrder >= :offset")
+    suspend fun firstOrderFrom(offset: Int): Int?
+
+    @Query("UPDATE collected_post_meta SET listedOrder = listedOrder + :distance WHERE listedOrder >= :first")
+    suspend fun shiftTail(first: Int, distance: Int)
+
+    @Query("UPDATE collected_post_meta SET listedOrder = NULL WHERE listedOrder >= :offset")
+    suspend fun unlistFrom(offset: Int)
+
     /**
      * Records a complete walk of `list-collection` as *the* collection.
      *

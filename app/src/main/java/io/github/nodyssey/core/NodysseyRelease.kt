@@ -8,7 +8,7 @@ package io.github.nodyssey.core
  * publishes somewhere else entirely. This fork publishes its signed Android builds on its own releases page.
  */
 object NodysseyRelease {
-    const val REPOSITORY = "weishiair/nodyssey"
+    const val REPOSITORY = "itiao/NiceSeek"
 
     /**
      * What this app's APK is called on a release, so the update check downloads that file and not
@@ -22,7 +22,7 @@ object NodysseyRelease {
      *
      * `build-ech-update-manifests.py` validates this fork's signed APK names before publishing updates.
      */
-    const val ASSET_NAME_PREFIX = "nodyssey-"
+    const val ASSET_NAME_PREFIX = "NiceSeek-"
 
     /** The releases page, for the "打不开就自己去下载" escape hatch on 关于. */
     const val RELEASES_URL = "https://github.com/$REPOSITORY/releases"
@@ -42,7 +42,7 @@ object NodysseyRelease {
      * on that same connection. **Pages has to stay enabled for the `updates` branch in the repository
      * settings**; with it off these files 404 and the app says so rather than reporting 已是最新.
      *
-     * `.github/workflows/ech-updates.yml` writes the three files; `UpdateManifestSource` reads them.
+     * This fork publishes the generated manifests to its `updates` branch.
      */
-    const val UPDATES_BASE_URL = "https://weishiair.github.io/nodyssey/"
+    const val UPDATES_BASE_URL = "https://itiao.github.io/NiceSeek/"
 }

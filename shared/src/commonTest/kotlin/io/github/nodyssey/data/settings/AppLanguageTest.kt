@@ -81,13 +81,23 @@ class AppLanguageTest {
         assertFalse(isTraditionalChineseTag("zho-Hant"))
     }
 
-    /** A store written by an older build has no entry at all, and a bad one must not throw. */
+    /** Removed locales are not restored from old preferences; unknown values remain harmless. */
     @Test
-    fun `an unknown stored name reads as follow the system`() {
+    fun `old and unknown stored language values fall back to the system`() {
         assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName(null))
         assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName(""))
         assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("KLINGON"))
-        assertEquals(AppLanguage.ENGLISH, AppLanguage.ofName("ENGLISH"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("ENGLISH"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("en"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("TRADITIONAL_CHINESE"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("zh-rTW"))
+        assertEquals(AppLanguage.SYSTEM, AppLanguage.ofName("zh-Hant-HK"))
+        assertEquals(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ofName("SIMPLIFIED_CHINESE"))
+    }
+
+    @Test
+    fun `only system and simplified chinese are selectable`() {
+        assertEquals(listOf(AppLanguage.SYSTEM, AppLanguage.SIMPLIFIED_CHINESE), AppLanguage.selectable)
     }
 
     /**

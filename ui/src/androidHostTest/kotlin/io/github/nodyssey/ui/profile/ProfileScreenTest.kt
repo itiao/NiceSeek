@@ -43,13 +43,18 @@ class ProfileScreenTest {
     fun `profile calculator requires both a platform destination and a signed in member`() {
         var signedIn by mutableStateOf(true)
         var enabled by mutableStateOf(false)
+        var probeEnabled by mutableStateOf(false)
         var opened = 0
+        var probeOpened = 0
         composeRule.setContent {
             CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
                 PlazaTheme {
                     ProfileScreen(
                         state = ProfileUiState(isSignedIn = signedIn, displayName = "reader"),
-                        destinations = ProfileDestinations(vpsCalculator = if (enabled) ({ opened++ }) else null),
+                        destinations = ProfileDestinations(
+                            vpsCalculator = if (enabled) ({ opened++ }) else null,
+                            probe = if (probeEnabled) ({ probeOpened++ }) else null,
+                        ),
                         onSignIn = {},
                         onRetry = {},
                         onOpenWebsite = {},
@@ -66,15 +71,24 @@ class ProfileScreenTest {
         composeRule.onNodeWithText("合作商家").assertDoesNotExist()
         composeRule.onNodeWithText("友站").assertDoesNotExist()
         val label = "剩余价值\n计算器"
+        val probeLabel = "服务器探针"
         composeRule.onNodeWithText(label).assertDoesNotExist()
-        composeRule.runOnIdle { enabled = true }
+        composeRule.onNodeWithText(probeLabel).assertDoesNotExist()
+        composeRule.runOnIdle {
+            enabled = true
+            probeEnabled = true
+        }
         grid.performScrollToNode(hasText(label))
         composeRule.onNodeWithText(label).performClick()
         assertEquals(1, opened)
+        grid.performScrollToNode(hasText(probeLabel))
+        composeRule.onNodeWithText(probeLabel).performClick()
+        assertEquals(1, probeOpened)
 
         composeRule.runOnIdle { signedIn = false }
         grid.performScrollToNode(hasText("Seek 邮箱"))
         composeRule.onNodeWithText(label).assertDoesNotExist()
+        composeRule.onNodeWithText(probeLabel).assertDoesNotExist()
     }
 
     @Test
@@ -124,7 +138,7 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun `signed attendance shows gain and opens the board`() {
+    fun `signed attendance shows the actual gain without a board entry`() {
         var boardOpened = false
         composeRule.setContent {
             PlazaTheme {
@@ -134,7 +148,8 @@ class ProfileScreenTest {
                         isSignedIn = true,
                         displayName = "nodyssey_dev",
                         hasSignedInToday = true,
-                        attendanceGain = 7,
+                        chickenCount = 123,
+                        attendanceGain = 3,
                     ),
                     destinations = ProfileDestinations(),
                     onSignIn = {},
@@ -147,9 +162,13 @@ class ProfileScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("今日已签 +7 鸡腿").performClick()
-
-        check(boardOpened)
+        composeRule.onNodeWithText("123").assertIsDisplayed()
+        composeRule.onNodeWithText("+3").assertIsDisplayed()
+        composeRule.onNodeWithText("+3 鸡腿").assertDoesNotExist()
+        composeRule.onNodeWithText("+7").assertDoesNotExist()
+        composeRule.onNodeWithText("今日已签 +3 鸡腿").assertDoesNotExist()
+        composeRule.onNodeWithText("签到榜").assertDoesNotExist()
+        assertEquals(false, boardOpened)
     }
 
     @Test
@@ -265,6 +284,15 @@ class ProfileScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(0, refreshes)
+    }
+
+    @Test
+    fun `attendance reward uses the actual positive gain and leaves no fabricated reward`() {
+        assertEquals(null, profileAttendanceReward(hasSignedInToday = false, gain = 7))
+        assertEquals(7, profileAttendanceReward(hasSignedInToday = true, gain = 7))
+        assertEquals(3, profileAttendanceReward(hasSignedInToday = true, gain = 3))
+        assertEquals(null, profileAttendanceReward(hasSignedInToday = true, gain = 0))
+        assertEquals(null, profileAttendanceReward(hasSignedInToday = true, gain = null))
     }
 
     @Test

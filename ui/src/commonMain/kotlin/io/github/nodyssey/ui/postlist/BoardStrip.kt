@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +50,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -84,6 +88,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -111,10 +116,14 @@ import io.github.plaza.designsys.component.PlazaBackHandler
 import io.github.plaza.designsys.component.PlazaChipDefaults
 import io.github.plaza.designsys.component.PlazaIcon
 import io.github.plaza.designsys.component.fadingEndEdge
+import io.github.plaza.designsys.theme.GlassSurfaceStyle
 import io.github.plaza.designsys.theme.LocalEinkMode
+import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
+import io.github.plaza.designsys.theme.LocalPlazaDarkTheme
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.cardBorder
+import io.github.plaza.designsys.theme.glassChromeSurface
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -153,12 +162,25 @@ internal fun BoardStrip(
     sort: FeedSort = FeedSort.LAST_REPLY,
     onSortChange: (FeedSort) -> Unit = {},
     showSortOnLongPress: Boolean = false,
+    onFloatingCapsuleVisibilityChange: (Boolean) -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var sortMenuOpen by rememberSaveable { mutableStateOf(false) }
     val rowState = rememberLazyListState()
+    val iconOnly = LocalRestoredAndroidControls.current
+    val selectedIndex = boards.indexOfFirst { it.slug == selectedSlug }
+    val highlightedIndex = boards.indexOfFirst { it.slug == highlightedSlug }
+        .takeIf { it >= 0 } ?: selectedIndex.coerceAtLeast(0)
+    var indicatorTrackCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var indicatorOffsetPx by remember { mutableStateOf(0f) }
+    val animatedIndicatorOffsetPx by animateFloatAsState(
+        targetValue = indicatorOffsetPx,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "boardGlassSelection",
+    )
     val haptics = LocalHapticFeedback.current
+    SideEffect { onFloatingCapsuleVisibilityChange(!expanded && !editing) }
 
     /*
      * The editor works on its own copy of the strip.
@@ -211,7 +233,6 @@ internal fun BoardStrip(
     // Collapsing back to one row must not hide the board the user just picked behind the fold.
     // Index 0 counts: 综合 is the first pill, and picking it from a strip scrolled halfway along
     // leaves it off screen to the left unless the row is sent back to the head.
-    val selectedIndex = boards.indexOfFirst { it.slug == selectedSlug }
     LaunchedEffect(expanded, selectedIndex) {
         if (!expanded && selectedIndex >= 0) rowState.animateScrollToItem(selectedIndex)
     }
@@ -224,9 +245,11 @@ internal fun BoardStrip(
             .animateContentSize(
                 animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
             )
-            // Air above the pills, whether the header is showing or folded away over them; the list's
-            // own top padding makes up the rest below.
-            .padding(top = Spacing.sm, bottom = Spacing.xs),
+            // Keep the folded Android icon row compact; its fixed hit slots already supply the row height.
+            .padding(
+                top = if (iconOnly && !expanded) 0.dp else if (iconOnly) Spacing.xs else Spacing.sm,
+                bottom = if (iconOnly && !expanded) 0.dp else if (iconOnly) 2.dp else Spacing.xs,
+            ),
     ) {
         AnimatedVisibility(visible = editing) {
             BoardEditHeader(
@@ -246,7 +269,7 @@ internal fun BoardStrip(
          * what [BoardFlow] insets — the rows below it run the full width of the screen. While editing
          * the toggle sits in the header instead, and the first row gets its width back.
          */
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { indicatorTrackCoordinates = it }) {
             if (expanded) {
                 val slots = if (editing) draft else boards.map { BoardSlot(it, parked = false) }
                 ExpandedBoards(
@@ -277,22 +300,75 @@ internal fun BoardStrip(
                 )
             } else {
                 val eink = LocalEinkMode.current
+                if (iconOnly && highlightedIndex in boards.indices) {
+                    val layers = LocalPlazaLayers.current
+                    val darkTheme = LocalPlazaDarkTheme.current
+                    val backdrop = LocalLiquidGlassBackdrop.current
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset { IntOffset(animatedIndicatorOffsetPx.toInt(), 0) }
+                            .size(width = BOARD_TAB_SLOT_WIDTH, height = BOARD_TAB_SLOT_HEIGHT),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = BOARD_TAB_SLOT_WIDTH, height = PillHeight)
+                                .glassChromeSurface(
+                                    layers = layers,
+                                    darkTheme = darkTheme,
+                                    shape = PillShape,
+                                    elevated = false,
+                                    backdrop = backdrop,
+                                    surfaceTint = (if (darkTheme) Color.White else Color.Black)
+                                        .copy(alpha = if (darkTheme) 0.09f else 0.07f),
+                                    hueTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
+                                    style = GlassSurfaceStyle.Navigation,
+                                ),
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth()) {
                     LazyRow(
                         state = rowState,
                         modifier = Modifier
                             .weight(1f)
                             .then(if (eink) Modifier else Modifier.fadingEndEdge(rowState, length = COLLAPSED_FADE_WIDTH)),
-                        contentPadding = PaddingValues(start = Spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(PillGap),
+                        contentPadding = PaddingValues(start = if (iconOnly) Spacing.xs else Spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(if (iconOnly) BOARD_TAB_GAP else PillGap),
                     ) {
                         items(count = boards.size, key = { boards[it].slug ?: FRONT_PAGE_KEY }) { index ->
                             val board = boards[index]
-                            BoardPill(
-                                board = board,
-                                selected = board.slug == highlightedSlug,
-                                onClick = { onBoardClick(board.slug) },
-                            )
+                            if (iconOnly) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(BOARD_TAB_SLOT_WIDTH, BOARD_TAB_SLOT_HEIGHT)
+                                        .onGloballyPositioned { itemCoordinates ->
+                                            if (index == highlightedIndex) {
+                                                indicatorTrackCoordinates?.let { trackCoordinates ->
+                                                    val measuredOffset =
+                                                        trackCoordinates.localPositionOf(itemCoordinates, Offset.Zero).x
+                                                    if (indicatorOffsetPx != measuredOffset) {
+                                                        indicatorOffsetPx = measuredOffset
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BoardPill(
+                                        board = board,
+                                        selected = board.slug == highlightedSlug,
+                                        onClick = { onBoardClick(board.slug) },
+                                    )
+                                }
+                            } else {
+                                BoardPill(
+                                    board = board,
+                                    selected = board.slug == highlightedSlug,
+                                    onClick = { onBoardClick(board.slug) },
+                                )
+                            }
                         }
                     }
                     // Keep the scrolling row clear of the toggle by the same PillGap between pills.
@@ -308,7 +384,7 @@ internal fun BoardStrip(
             if (!editing) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .align(Alignment.CenterEnd)
                         .height(PillHeight)
                         .padding(end = ToggleEndInset),
                     contentAlignment = Alignment.Center,
@@ -359,6 +435,12 @@ private fun BoardEditHeader(
                 onClick = onDone,
                 contentPadding = ButtonDefaults.ExtraSmallContentPadding,
                 modifier = Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight),
+                colors =
+                    if (LocalRestoredAndroidControls.current) {
+                        ButtonDefaults.filledTonalButtonColors()
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
             ) {
                 Text(stringResource(Res.string.board_edit_done))
             }
@@ -393,9 +475,23 @@ private fun BoardToggle(
     Box(
         modifier = Modifier
             .size(width = ToggleWidth, height = PillHeight)
-            .clip(PillShape)
-            .background(layers.raised)
-            .cardBorder(layers, PillShape)
+            .then(
+                if (LocalRestoredAndroidControls.current) {
+                    Modifier.glassChromeSurface(
+                        layers = layers,
+                        darkTheme = LocalPlazaDarkTheme.current,
+                        shape = PillShape,
+                        elevated = false,
+                        backdrop = LocalLiquidGlassBackdrop.current,
+                        style = GlassSurfaceStyle.Navigation,
+                    )
+                } else {
+                    Modifier
+                        .clip(PillShape)
+                        .background(layers.raised)
+                        .cardBorder(layers, PillShape)
+                },
+            )
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
@@ -449,6 +545,7 @@ private fun ExpandedBoards(
     onReorder: (List<BoardSlot>) -> Unit,
     onTogglePark: (String) -> Unit,
 ) {
+    val compactAndroidEditor = LocalRestoredAndroidControls.current && editing
     // Where each pill's *slot* is, in this container's coordinates. Recorded on the outer box of each
     // pill, which carries neither the drag transform nor the placement animation, so a pill gliding
     // under the finger cannot feed its own offset back into the hit testing that decides where it
@@ -630,6 +727,7 @@ private fun ExpandedBoards(
                                     // 综合 is not a board and cannot be taken off, so it gets no ×.
                                     editing = editing && !slot.locked,
                                     fillWidth = true,
+                                    editorStyle = LocalRestoredAndroidControls.current && editing,
                                     onClick = {
                                         when {
                                             !editing -> onBoardClick(slot.board.slug)
@@ -651,7 +749,12 @@ private fun ExpandedBoards(
                 text = stringResource(Res.string.board_parked_title),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.md, bottom = Spacing.sm).semantics { heading() },
+                modifier = Modifier
+                    .padding(
+                        top = if (compactAndroidEditor) Spacing.sm else Spacing.md,
+                        bottom = Spacing.sm,
+                    )
+                    .semantics { heading() },
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(PillGap),
@@ -763,8 +866,9 @@ private fun BoardFlow(
  * and keeps the neutral chip and the inverse fill the app's other chips select with.
  *
  * While [editing] it gains a × at its end, and a tap takes it off the strip rather than opening it:
- * 1j's editor, where picking a board is not what the pills are for. The colours stay as they are, so
- * the editor opens on the same strip rather than a recoloured one.
+ * 1j's editor, where picking a board is not what the pills are for. Android gives each edit action a
+ * quiet surface and outline while keeping the selected board's accent; other platforms retain their
+ * family-colored chips.
  */
 @Composable
 private fun BoardPill(
@@ -773,10 +877,30 @@ private fun BoardPill(
     onClick: () -> Unit,
     editing: Boolean = false,
     fillWidth: Boolean = false,
+    editorStyle: Boolean = false,
 ) {
     val iconOnly = LocalRestoredAndroidControls.current
+    val darkTheme = LocalPlazaDarkTheme.current
+    val inactiveIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (darkTheme) 0.72f else 0.68f)
+    val editorContainerColor =
+        if (editorStyle) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
+    val selectedEditorContainerColor =
+        if (editorStyle) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f) else editorContainerColor
+    val selectedEditorContentColor =
+        if (editorStyle) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
     val colors =
-        if (board.slug == null) {
+        if (iconOnly) {
+            PlazaChipDefaults.filterChipColors(
+                containerColor = editorContainerColor,
+                labelColor = inactiveIconColor,
+                iconColor = inactiveIconColor,
+            ).copy(
+                selectedContainerColor = selectedEditorContainerColor,
+                selectedLabelColor = selectedEditorContentColor,
+                selectedLeadingIconColor = selectedEditorContentColor,
+                selectedTrailingIconColor = selectedEditorContentColor,
+            )
+        } else if (board.slug == null) {
             PlazaChipDefaults.filterChipColors()
         } else {
             val family = boardFamilyColors(boardFamilyOf(board.slug, board.title))
@@ -795,11 +919,16 @@ private fun BoardPill(
         onClick = onClick,
         label = {
             if (iconOnly) {
-                PlazaIcon(
-                    imageVector = BoardIcons.forSlug(board.slug),
-                    contentDescription = board.title,
-                    modifier = Modifier.size(BOARD_GLYPH_SIZE),
-                )
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(PillHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlazaIcon(
+                        imageVector = BoardIcons.forSlug(board.slug),
+                        contentDescription = board.title,
+                        modifier = Modifier.size(BOARD_GLYPH_SIZE),
+                    )
+                }
             } else {
                 Text(
                     text = board.title,
@@ -814,6 +943,7 @@ private fun BoardPill(
         modifier =
         Modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .then(if (iconOnly && !editing) Modifier.width(BOARD_TAB_SLOT_WIDTH) else Modifier)
             .height(PillHeight)
             .then(if (editing) Modifier.semantics { onClick(label = parkLabel, action = null) } else Modifier),
         trailingIcon =
@@ -847,9 +977,17 @@ private fun BoardPill(
         },
         shape = PillShape,
         colors = colors,
-        border = PlazaChipDefaults.border(selected),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
-        contentPadding = PaddingValues(horizontal = PILL_HORIZONTAL_PADDING),
+        border =
+            if (iconOnly && editorStyle) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            } else if (iconOnly) {
+                null
+            } else {
+                PlazaChipDefaults.border(selected)
+            },
+        horizontalArrangement =
+            if (iconOnly) Arrangement.Center else Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+        contentPadding = PaddingValues(horizontal = if (iconOnly) 0.dp else PILL_HORIZONTAL_PADDING),
     )
 }
 
@@ -999,6 +1137,9 @@ private val PillShape
     @Composable get() = MaterialTheme.shapes.small
 
 private val PillGap = 6.dp
+private val BOARD_TAB_SLOT_WIDTH = 48.dp
+private val BOARD_TAB_SLOT_HEIGHT = 48.dp
+private val BOARD_TAB_GAP = 2.dp
 
 private val PILL_HORIZONTAL_PADDING = Spacing.sm
 

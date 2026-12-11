@@ -26,6 +26,7 @@ import io.github.nodyssey.ui.common.ApplyDisplayRefreshRate
 import io.github.nodyssey.ui.common.LocalAppName
 import io.github.nodyssey.ui.common.LocalBottomBarPosition
 import io.github.nodyssey.ui.common.LocalBottomBarStyle
+import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalReadMarkPaint
 import io.github.nodyssey.ui.common.ProvideUserNotes
 import io.github.nodyssey.ui.common.ReadMarkPaint
@@ -260,6 +261,7 @@ internal fun NodysseyChrome(
                 LocalUriHandler provides browserLinks.uriHandler,
                 LocalBottomBarStyle provides settings.bottomBarStyle,
                 LocalBottomBarPosition provides settings.bottomBarPosition,
+                LocalDisplayDensity provides settings.displayDensity,
                 LocalLinkPrefetcher provides browserLinks.prefetcher,
                 LocalReportFormat provides settings.reportFormat,
                 LocalReportCompareBasket provides reportCompareBasket,

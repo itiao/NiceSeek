@@ -12,16 +12,15 @@
   a copy, and deliberately so: the settings screen draws the same names, and the alternative is
   `runBlocking { getString(…) }` inside `Application.onCreate` to reach a suspend accessor.
 
-  `tools:locale` states what the folder name cannot: this is Simplified Chinese and not English, so
-  lint reads the plurals below against Chinese rules and stops asking for the `one` form Chinese has
-  no use for. `values-en` and `values-zh-rTW` are the other two; `AndroidAppLanguage` in `:ui` is
-  what decides which of the three this process reads.
+  `tools:locale` states what the folder name cannot: this is Simplified Chinese, so lint reads the
+  plurals below against Chinese rules and stops asking for the `one` form Chinese has no use for.
+  This default catalog is the only language variant shipped by `:app`.
 -->
 <resources
     xmlns:tools="http://schemas.android.com/tools"
     tools:locale="zh">
     <!-- A name, so it reads the same in every language and has nothing to translate. -->
-    <string name="app_name" translatable="false">Nodyssey</string>
+    <string name="app_name" translatable="false">NiceSeek</string>
     <string name="notifications_interactions">互动</string>
     <string name="notifications_messages">私信</string>
     <string name="notifications_mail">邮箱</string>

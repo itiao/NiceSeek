@@ -11,7 +11,7 @@ class NodeSeekSiteRouteTest {
 
     @Test fun post() {
         assertEquals(
-            NodeSeekSite.InternalRoute.Post(832584L, 2),
+            NodeSeekSite.InternalRoute.Post(832584L, 2, "#12"),
             NodeSeekSite.parseInternalRoute("https://www.nodeseek.com/post-832584-2/?source=share#12"),
         )
     }

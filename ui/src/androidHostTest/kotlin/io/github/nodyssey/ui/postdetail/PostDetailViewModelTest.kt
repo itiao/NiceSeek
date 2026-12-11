@@ -408,6 +408,47 @@ class PostDetailViewModelTest {
     }
 
     @Test
+    fun `a same-thread fragment link jumps to its named floor rather than its path page`() = runTest(dispatcher) {
+        val reply = FakePostRemoteDataSource.content("target reply").copy(floor = "#24")
+        remote.detailResult = { postId, page ->
+            FakePostRemoteDataSource.detail(postId, page, totalPages = 3).copy(
+                comments = if (page == 3) listOf(reply) else emptyList(),
+            )
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertTrue(vm.openLinkInPlace(NodeSeekSite.BASE_URL + "/post-42-1#24"))
+        advanceUntilIdle()
+        assertEquals(listOf(42L to 1, 42L to 3), remote.detailRequests)
+        assertEquals(PendingScroll(page = 3, floor = "#24"), vm.uiState.value.pendingScroll)
+        assertEquals(listOf(reply), vm.uiState.value.comments)
+    }
+
+    @Test
+    fun `same-thread link reloads a loaded page when its target floor is missing from cache`() = runTest(dispatcher) {
+        val earlierReply = FakePostRemoteDataSource.content("earlier reply").copy(floor = "#12")
+        val cachedReply = FakePostRemoteDataSource.content("cached reply").copy(floor = "#23")
+        val linkedReply = FakePostRemoteDataSource.content("new reply").copy(floor = "#24")
+        var lastPageReplies = listOf(cachedReply)
+        remote.detailResult = { postId, page ->
+            FakePostRemoteDataSource.detail(postId, page, totalPages = 3).copy(
+                comments = if (page == 3) lastPageReplies else listOf(earlierReply),
+            )
+        }
+        val vm = viewModel(initialPage = 2)
+        advanceUntilIdle()
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertEquals(listOf(earlierReply, cachedReply), vm.uiState.value.comments)
+        lastPageReplies = listOf(cachedReply, linkedReply)
+        assertTrue(vm.openLinkInPlace(NodeSeekSite.BASE_URL + "/post-42-3#24"))
+        advanceUntilIdle()
+        assertEquals(listOf(42L to 2, 42L to 3, 42L to 3), remote.detailRequests)
+        assertEquals(listOf(earlierReply, cachedReply, linkedReply), vm.uiState.value.comments)
+        assertEquals(PendingScroll(page = 3, floor = "#24"), vm.uiState.value.pendingScroll)
+    }
+
+    @Test
     fun `empty author results on an uncached opening post still allow leaving the filter`() = runTest(dispatcher) {
         remote.detailResult = { postId, page ->
             FakePostRemoteDataSource.detail(postId, page, body = null, commentCount = 10, totalPages = 3)

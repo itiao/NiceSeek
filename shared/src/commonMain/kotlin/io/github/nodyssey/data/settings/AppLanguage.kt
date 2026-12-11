@@ -3,15 +3,13 @@ package io.github.nodyssey.data.settings
 /**
  * 语言 — which of the app's translations the interface is drawn in.
  *
- * [SYSTEM] is the default and means "whatever the device is set to", which is what every build
- * before this setting existed did. The other three name a bundle the app ships, and they are the
- * *whole* list on purpose: a language with no `values-…` directory behind it would be an entry that
- * silently draws Chinese.
+ * [SYSTEM] follows the device and [SIMPLIFIED_CHINESE] selects the app's Simplified Chinese copy.
+ * The old English and Traditional Chinese enum names remain only to recognise existing callers;
+ * they are not selectable and stored values from those choices fall back to [SYSTEM].
  *
  * [tag] is the BCP 47 tag the platform is asked to switch to, and it is the tag the resource
- * directories are keyed by rather than the most precise name for the language. `zh-TW` stands for
- * Traditional Chinese as a whole — see [isTraditionalChineseTag] for why the region and not the
- * script does that job here.
+ * directory is keyed by rather than the most precise name for the language. Legacy tags remain
+ * available for migration compatibility, but are never returned by [ofName].
  */
 enum class AppLanguage(val tag: String?) {
     /** No override: the device's own language list decides, and a change to it takes effect at once. */
@@ -25,9 +23,19 @@ enum class AppLanguage(val tag: String?) {
     ;
 
     companion object {
-        /** What a stored name decodes to, including the names no build ever wrote. */
-        fun ofName(stored: String?): AppLanguage =
-            entries.firstOrNull { it.name == stored } ?: SYSTEM
+        /** The only choices presented by the settings selector. */
+        val selectable: List<AppLanguage> = listOf(SYSTEM, SIMPLIFIED_CHINESE)
+
+        /**
+         * Decode a stored name without restoring a locale whose catalog is no longer shipped.
+         * Older builds persisted enum names; accept their former locale tags as well so a stale
+         * preference cannot select a removed catalog or make locale setup fail.
+         */
+        fun ofName(stored: String?): AppLanguage {
+            val normalized = stored?.replace('_', '-')?.lowercase()
+            if (normalized in LEGACY_LOCALE_VALUES) return SYSTEM
+            return entries.firstOrNull { it.name == stored }?.takeIf { it in selectable } ?: SYSTEM
+        }
     }
 }
 
@@ -86,3 +94,9 @@ private fun isExactTraditionalTag(tag: String): Boolean {
 
 /** The three regions whose Chinese is written in the traditional script. */
 private val TRADITIONAL_REGIONS = listOf("TW", "HK", "MO")
+
+private val LEGACY_LOCALE_VALUES = setOf(
+    "english", "en", "en-us",
+    "traditional-chinese", "zh-tw", "zh-rtw", "zh-hant", "zh-hant-tw", "zh-hant-hk", "zh-hant-mo",
+    "zh-hk", "zh-mo",
+)

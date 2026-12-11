@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProxyAwareDohTest {
-    private class Settings(initial: DohConfig = DohConfig()) : DohSettings {
+    private class Settings(initial: DohConfig = DohConfig(enabled = true)) : DohSettings {
         override val config = MutableStateFlow(initial)
         var writes = 0
 
@@ -27,7 +27,7 @@ class ProxyAwareDohTest {
 
     @Test
     fun `a system proxy suspends native and system DNS without overwriting the saved choice`() = runTest {
-        val saved = DohConfig(includeIPv6 = false, servers = listOf(DohServer.preset(DohProvider.GOOGLE, checked = true)))
+        val saved = DohConfig(enabled = true, includeIPv6 = false, servers = listOf(DohServer.preset(DohProvider.GOOGLE, checked = true)))
         val settings = Settings(saved)
         val systemProxy = MutableStateFlow(false)
         val applied = mutableListOf<DohConfig>()
@@ -78,7 +78,7 @@ class ProxyAwareDohTest {
         runCurrent()
         assertFalse(applied.last().enabled)
 
-        val edited = DohConfig(servers = listOf(DohServer.preset(DohProvider.ALIDNS, checked = true)))
+        val edited = DohConfig(enabled = true, servers = listOf(DohServer.preset(DohProvider.ALIDNS, checked = true)))
         settings.save(edited)
         runCurrent()
         assertFalse(policy.currentConfig().enabled)

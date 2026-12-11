@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -118,6 +120,7 @@ import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.StatusShapes
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import io.github.plaza.designsys.theme.readableWidth
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -259,7 +262,7 @@ fun BookmarksScreen(
                 snackbarHostState.showSnackbar(
                     message = message,
                     actionLabel = recovery?.label,
-                    duration = snackbarDuration(error),
+                    duration = snackbarDuration(error, hasAction = recovery != null),
                 )
             removeFailure = null
             if (result == SnackbarResult.ActionPerformed) recovery?.onClick?.invoke()
@@ -335,18 +338,20 @@ fun BookmarksScreen(
                         )
                     }
                 }
-                if (state.truncated) {
+                if (state.canAutoLoadMore) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = LayerPageGutter),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(Res.string.bookmarks_truncated),
+                            text = stringResource(
+                                if (state.hasMore) Res.string.bookmarks_truncated else Res.string.bookmarks_load_more,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onLoadMore, enabled = !state.isSyncing) {
+                        TextButton(onClick = onLoadMore, enabled = !state.isSyncing && !state.isAppending) {
                             Text(stringResource(Res.string.bookmarks_load_more))
                         }
                     }
@@ -366,6 +371,7 @@ fun BookmarksScreen(
                         onPostClick = onPostClick,
                         onOpenBrowser = onOpenBrowser,
                         onRetry = onRetry,
+                        onLoadMore = onLoadMore,
                         onStartSelection = { postId ->
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onStartSelection(postId)
@@ -414,12 +420,23 @@ private fun BookmarkList(
     onSignIn: () -> Unit,
     onVerify: (String) -> Unit,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     onStartSelection: (Long) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onRowOfflineAction: (BookmarkEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visible = state.visible
+    val listState = rememberLazyListState()
+    val footerKey = visible.lastOrNull()?.takeIf { state.canAutoLoadMore && !state.inSelection }?.postId
+    if (footerKey != null && !state.isSyncing && !state.isAppending && state.appendError == null) {
+        LaunchedEffect(listState, footerKey) {
+            snapshotFlow {
+                listState.layoutInfo.visibleItemsInfo.any { it.key == footerKey }
+            }.first { it }
+            onLoadMore()
+        }
+    }
     when {
         state.isLoading -> LoadingState(modifier)
 
@@ -447,6 +464,7 @@ private fun BookmarkList(
         else ->
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
+                state = listState,
                 // Room under the last row for whichever thing is floating over it. Both are about
                 // the same height, so one number covers the list in either mode.
                 contentPadding = PaddingValues(start = LayerPageGutter, end = LayerPageGutter, bottom = FLOATING_CLEARANCE),

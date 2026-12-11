@@ -66,12 +66,15 @@ import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_refresh
 import io.github.nodyssey.ui.resources.imagehost_api_token_label
+import io.github.nodyssey.ui.resources.imagehost_auto_connect
+import io.github.nodyssey.ui.resources.imagehost_auto_connect_hint
 import io.github.nodyssey.ui.resources.imagehost_clear_custom_body
 import io.github.nodyssey.ui.resources.imagehost_clear_key
 import io.github.nodyssey.ui.resources.imagehost_clear_key_action
 import io.github.nodyssey.ui.resources.imagehost_clear_key_body
 import io.github.nodyssey.ui.resources.imagehost_clear_key_title
 import io.github.nodyssey.ui.resources.imagehost_connected
+import io.github.nodyssey.ui.resources.imagehost_connecting
 import io.github.nodyssey.ui.resources.imagehost_custom_fields
 import io.github.nodyssey.ui.resources.imagehost_custom_file_field
 import io.github.nodyssey.ui.resources.imagehost_custom_file_field_helper
@@ -97,6 +100,8 @@ import io.github.nodyssey.ui.resources.imagehost_delete_action
 import io.github.nodyssey.ui.resources.imagehost_delete_body
 import io.github.nodyssey.ui.resources.imagehost_delete_title
 import io.github.nodyssey.ui.resources.imagehost_empty
+import io.github.nodyssey.ui.resources.imagehost_error_account_mismatch
+import io.github.nodyssey.ui.resources.imagehost_error_auth_rejected
 import io.github.nodyssey.ui.resources.imagehost_error_cloudflare
 import io.github.nodyssey.ui.resources.imagehost_error_http
 import io.github.nodyssey.ui.resources.imagehost_error_insecure_link
@@ -178,17 +183,25 @@ fun ImageHostRoute(
     onOpenUrl: (String) -> Unit,
     onOpenImages: (urls: List<String>, index: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSignIn: () -> Unit = {},
+    onVerify: (String) -> Unit = {},
+    onOpenBrowser: ((String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    // No recovery wired: every refusal this screen can raise comes back as an
-    // [AccountMessage.Info] — a host's own wording for a bad key or an unreachable API — so there is
-    // never a [SiteError] to derive a button from. An image host is a different site with a
-    // different session, and NodeSeek's web view cannot clear a wall standing in front of it.
     AccountMessageSnackbar(
         message = state.message,
         snackbarHostState = snackbarHostState,
         onShown = viewModel::consumeMessage,
+        onSignIn = onSignIn,
+        onVerify = onVerify,
+        onOpenBrowser = onOpenBrowser,
+        onOpenExternalBrowser = { openNodeImageInExternalBrowser(viewModel, onOpenUrl) },
+        onRetry = if (state.provider == ImageHostProvider.NODE_IMAGE && state.supportsAutoConnect) {
+            viewModel::connectNodeImage
+        } else {
+            null
+        },
     )
 
     ImageHostScreen(
@@ -200,6 +213,7 @@ fun ImageHostRoute(
         onTokenChange = viewModel::updateToken,
         onCustomChange = viewModel::updateCustom,
         onToggleCustomFields = viewModel::toggleCustomFields,
+        onConnectNodeImage = viewModel::connectNodeImage,
         onSave = viewModel::save,
         onRequestDisconnect = viewModel::requestDisconnect,
         onDismissDisconnect = viewModel::dismissDisconnect,
@@ -215,6 +229,11 @@ fun ImageHostRoute(
         },
         modifier = modifier,
     )
+}
+
+internal fun openNodeImageInExternalBrowser(viewModel: ImageHostViewModel, onOpenUrl: (String) -> Unit) {
+    viewModel.expandManualKey()
+    onOpenUrl(NodeImageSite.SITE_URL)
 }
 
 /**
@@ -255,6 +274,7 @@ fun ImageHostScreen(
     onOpenSite: () -> Unit,
     onOpenImage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onConnectNodeImage: () -> Unit = {},
 ) {
     val appBarState = rememberOneHandAppBarState()
     Scaffold(
@@ -295,6 +315,7 @@ fun ImageHostScreen(
 
             ConnectionCard(
                 state = state,
+                onConnectNodeImage = onConnectNodeImage,
                 onSave = onSave,
                 onDisconnect = onRequestDisconnect,
                 onOpenSite = onOpenSite,
@@ -421,6 +442,7 @@ private fun ProviderCard(
 @Composable
 private fun ConnectionCard(
     state: ImageHostUiState,
+    onConnectNodeImage: () -> Unit,
     onSave: () -> Unit,
     onDisconnect: () -> Unit,
     onOpenSite: () -> Unit,
@@ -452,7 +474,13 @@ private fun ConnectionCard(
                 // no fingerprint says where it points instead of showing an empty line.
                 text = state.credentialMask
                     ?: state.siteUrlInput.takeIf { state.connected && it.isNotBlank() }
-                    ?: stringResource(Res.string.imagehost_not_connected_hint),
+                    ?: stringResource(
+                        if (state.provider == ImageHostProvider.NODE_IMAGE && state.supportsAutoConnect) {
+                            Res.string.imagehost_auto_connect_hint
+                        } else {
+                            Res.string.imagehost_not_connected_hint
+                        },
+                    ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = if (state.connected) FontFamily.Monospace else FontFamily.Default,
                 ),
@@ -462,6 +490,15 @@ private fun ConnectionCard(
             StorageBadge(local = true)
         }
 
+        if (state.provider == ImageHostProvider.NODE_IMAGE && state.supportsAutoConnect) {
+            MediumButton(
+                onClick = onConnectNodeImage,
+                enabled = !state.isConnectingNodeImage,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(if (state.isConnectingNodeImage) Res.string.imagehost_connecting else Res.string.imagehost_auto_connect))
+            }
+        }
         fields()
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -883,6 +920,8 @@ internal fun ImageHostError.messageRes(): StringResource = when (this) {
     ImageHostError.Network -> Res.string.status_network_title
     ImageHostError.Unparsable -> Res.string.imagehost_error_unparsable
     ImageHostError.InsecureLink -> Res.string.imagehost_error_insecure_link
+    ImageHostError.AuthorizationRejected -> Res.string.imagehost_error_auth_rejected
+    ImageHostError.AccountMismatch -> Res.string.imagehost_error_account_mismatch
 }
 
 /** `1536` → `1.5 KB`. Binary units, because that is what these hosts report their own sizes in. */

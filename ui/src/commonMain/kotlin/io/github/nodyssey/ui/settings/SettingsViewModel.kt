@@ -24,6 +24,7 @@ import io.github.nodyssey.data.proxy.routes
 import io.github.nodyssey.data.session.SessionRepository
 import io.github.nodyssey.data.settings.AccountBadgeStyle
 import io.github.nodyssey.data.settings.AppLanguage
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.PostReplyStyle
 import io.github.nodyssey.data.settings.ReadMarkStyle
@@ -130,6 +131,7 @@ class SettingsViewModel(
                 imageHostConnected = entries.imageHostConnected,
                 proxy = entries.proxy,
                 dohChain = entries.dohChain,
+                hasDohSettings = doh != null,
                 dohPausedForProxy = entries.dohPausedForProxy,
                 blockKeywordCount = entries.blockKeywordCount,
                 hasNetworkCheck = hasNetworkCheck,
@@ -141,7 +143,7 @@ class SettingsViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = SettingsUiState(versionName = versionName),
+            initialValue = SettingsUiState(versionName = versionName, hasDohSettings = doh != null),
         )
 
     init {
@@ -210,6 +212,10 @@ class SettingsViewModel(
 
     fun setPadLayoutMode(value: PadLayoutMode) {
         viewModelScope.launch { settings.setPadLayoutMode(value) }
+    }
+
+    fun setDisplayDensity(value: DisplayDensity) {
+        viewModelScope.launch { settings.setDisplayDensity(value) }
     }
 
     fun setFontScale(value: Float) {
@@ -333,6 +339,8 @@ data class SettingsUiState(
      * is absent where the system has no such switch.
      */
     val dohChain: List<DohServer>? = null,
+    /** Stable platform capability; unlike [dohChain], this is known before the settings flow emits. */
+    val hasDohSettings: Boolean = false,
     val dohPausedForProxy: Boolean = false,
     /**
      * Whether 网络自检 exists on this platform. A plain flag rather than a nullable state like

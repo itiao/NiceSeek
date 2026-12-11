@@ -315,7 +315,7 @@ internal fun BottomNavigationTabs(
             }
         } else {
             entries.indexOf(current)
-    }
+        }
     val tabsCount = if (showRestoredActions) 5 else entries.size
     val iconSize = if (showRestoredActions) RestoredAndroidBottomBarIconSize else GlassNavigationIconSize
 

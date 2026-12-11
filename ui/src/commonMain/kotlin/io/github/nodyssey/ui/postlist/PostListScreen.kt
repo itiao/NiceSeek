@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -53,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -94,12 +96,14 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.Site
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.data.OfflineFirstPostRepository
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
@@ -109,6 +113,7 @@ import io.github.nodyssey.ui.common.CollapsingHeader
 import io.github.nodyssey.ui.common.EmptyFeedState
 import io.github.nodyssey.ui.common.FeedSortOrder
 import io.github.nodyssey.ui.common.JumpDestination
+import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalFiveItemBottomNavigation
 import io.github.nodyssey.ui.common.LocalFloatingBottomBarHeight
 import io.github.nodyssey.ui.common.LocalIosPad
@@ -145,6 +150,7 @@ import io.github.nodyssey.ui.common.siteErrorRecovery
 import io.github.nodyssey.ui.common.snackbarDuration
 import io.github.nodyssey.ui.common.webViewUrl
 import io.github.nodyssey.ui.common.withoutBottom
+import io.github.nodyssey.ui.common.withoutTop
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_create_post
 import io.github.nodyssey.ui.resources.action_refresh
@@ -165,6 +171,7 @@ import io.github.nodyssey.ui.settings.rememberSiteSwitch
 import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.AdaptiveGlassButton
+import io.github.plaza.designsys.component.AdaptivePullToRefreshIndicator
 import io.github.plaza.designsys.component.AdaptivePullToRefreshBox
 import io.github.plaza.designsys.component.AppendSpinner
 import io.github.plaza.designsys.component.AvatarShape
@@ -183,8 +190,12 @@ import io.github.plaza.designsys.component.PrefetchAvatars
 import io.github.plaza.designsys.component.SkeletonBar
 import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.component.rememberPlatformHaptics
+import io.github.plaza.designsys.theme.GlassSurfaceStyle
+import io.github.plaza.designsys.theme.FloatingCapsuleShape
 import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
+import io.github.plaza.designsys.theme.LocalPlazaDarkTheme
 import io.github.plaza.designsys.theme.LocalPlazaLayers
+import io.github.plaza.designsys.theme.glassChromeSurface
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.Spacing
@@ -584,7 +595,7 @@ fun PostListScreen(
             snackbarHostState.showSnackbar(
                 message = message,
                 actionLabel = staleRefreshAction?.label,
-                duration = snackbarDuration(error),
+                duration = snackbarDuration(error, hasAction = staleRefreshAction != null),
             )
         if (result == SnackbarResult.ActionPerformed) staleRefreshAction?.onClick?.invoke()
     }
@@ -675,6 +686,7 @@ fun PostListScreen(
     val keepBottomBarVisible = LocalKeepBottomBarVisibleOnScroll.current
     val restoredFiveItemBar = LocalFiveItemBottomNavigation.current
     val restoredAndroidControls = LocalRestoredAndroidControls.current
+    var showFloatingBoardCapsule by remember { mutableStateOf(true) }
     val animatedBottomBarClearance by animateDpAsState(
         targetValue = if (keepBottomBarVisible || !navigationBarHidden || (showPageBar && showPageSheet)) floatingBottomBarHeight else 0.dp,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -703,47 +715,97 @@ fun PostListScreen(
             }
         },
         topBar = { wide ->
-            Column(
-                if (restoredAndroidControls) {
-                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                } else {
-                    Modifier
-                },
-            ) {
-                if (!restoredAndroidControls) {
-                    HomeHeader(
-                        sort = currentState.sort,
-                        onSortChange = onSortChange,
-                        onSearch = onSearch,
-                        account = currentState.account,
-                        onAccountClick = onAccountClick,
-                        scrollBehavior = topBarScrollBehavior,
-                        wide = wide,
-                        showSearchAndAccount = !restoredFiveItemBar,
-                    )
+            val topBackdrop = if (restoredAndroidControls) feedBackdrop else LocalLiquidGlassBackdrop.current
+            CompositionLocalProvider(LocalLiquidGlassBackdrop provides topBackdrop) {
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (restoredAndroidControls) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .glassChromeSurface(
+                                        layers = LocalPlazaLayers.current,
+                                        darkTheme = LocalPlazaDarkTheme.current,
+                                        shape = RoundedCornerShape(0.dp),
+                                        elevated = false,
+                                        backdrop = topBackdrop,
+                                        style = GlassSurfaceStyle.Navigation,
+                                    ),
+                            ) {
+                                Spacer(
+                                    Modifier.windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+                                    ),
+                                )
+                            }
+                        }
+                        if (!restoredAndroidControls) {
+                            HomeHeader(
+                                sort = currentState.sort,
+                                onSortChange = onSortChange,
+                                onSearch = onSearch,
+                                account = currentState.account,
+                                onAccountClick = onAccountClick,
+                                scrollBehavior = topBarScrollBehavior,
+                                wide = wide,
+                                showSearchAndAccount = !restoredFiveItemBar,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (restoredAndroidControls) Modifier.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier),
+                        ) {
+                            if (restoredAndroidControls && showFloatingBoardCapsule) {
+                                // Keep the capsule tied to one 48dp control row; the editor below must not stretch it.
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .padding(vertical = 4.dp)
+                                        .glassChromeSurface(
+                                            layers = LocalPlazaLayers.current,
+                                            darkTheme = LocalPlazaDarkTheme.current,
+                                            shape = FloatingCapsuleShape,
+                                            elevated = true,
+                                            backdrop = topBackdrop,
+                                            style = GlassSurfaceStyle.Navigation,
+                                        ),
+                                )
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().then(
+                                    if (restoredAndroidControls) Modifier.padding(horizontal = 4.dp) else Modifier,
+                                ),
+                            ) {
+                                BoardStrip(
+                                    boards = currentState.boards,
+                                    parkedBoards = currentState.parkedBoards,
+                                    selectedSlug = currentState.categorySlug,
+                                    // The pill follows the finger: the page the pager is heading for, which moves on
+                                    // once a drag has gone a short way towards it (the pager's positional threshold,
+                                    // not halfway) and is the destination at once for a tap. The selection itself
+                                    // only lands when the swipe settles — see above — and the strip waiting for it
+                                    // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
+                                    // is null, so only a page that does not exist falls back to the selection.
+                                    highlightedSlug =
+                                        if (pagerState.targetPage in currentState.boards.indices) {
+                                            currentState.boards[pagerState.targetPage].slug
+                                        } else {
+                                            currentState.categorySlug
+                                        },
+                                    onBoardClick = onBoardClick,
+                                    onArrangementChange = onArrangementChange,
+                                    sort = currentState.sort,
+                                    onSortChange = onSortChange,
+                                    showSortOnLongPress = restoredAndroidControls,
+                                    onFloatingCapsuleVisibilityChange = { showFloatingBoardCapsule = it },
+                                )
+                            }
+                        }
+                    }
                 }
-                BoardStrip(
-                    boards = currentState.boards,
-                    parkedBoards = currentState.parkedBoards,
-                    selectedSlug = currentState.categorySlug,
-                    // The pill follows the finger: the page the pager is heading for, which moves on
-                    // once a drag has gone a short way towards it (the pager's positional threshold,
-                    // not halfway) and is the destination at once for a tap. The selection itself
-                    // only lands when the swipe settles — see above — and the strip waiting for it
-                    // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
-                    // is null, so only a page that does not exist falls back to the selection.
-                    highlightedSlug =
-                    if (pagerState.targetPage in currentState.boards.indices) {
-                        currentState.boards[pagerState.targetPage].slug
-                    } else {
-                        currentState.categorySlug
-                    },
-                    onBoardClick = onBoardClick,
-                    onArrangementChange = onArrangementChange,
-                    sort = currentState.sort,
-                    onSortChange = onSortChange,
-                    showSortOnLongPress = restoredAndroidControls,
-                )
             }
         },
         floatingActionButton = {
@@ -787,12 +849,16 @@ fun PostListScreen(
         },
     ) { padding, wide ->
         // The list runs on under the bottom bar and takes the bar's height as content padding — see
-        // [withoutBottom].
+        // [withoutBottom]. With live top glass, the viewport also draws under the top bar; its list
+        // content keeps the same starting position through [topInset].
         val bottomInset = padding.bottomWithFloatingBar()
         val activeBarInset = padding.calculateBottomPadding() + safeBottomBarClearance
+        val drawsUnderTopBar = restoredAndroidControls && feedBackdrop != null
+        val topInset = if (drawsUnderTopBar) padding.calculateTopPadding() else 0.dp
+        val viewportPadding = padding.withoutBottom()
         Box(
             Modifier
-                .padding(padding.withoutBottom())
+                .padding(if (drawsUnderTopBar) viewportPadding.withoutTop() else viewportPadding)
                 .fillMaxSize(),
         ) {
             HorizontalPager(
@@ -809,6 +875,9 @@ fun PostListScreen(
                     board = board,
                     posts = postsFor(board.slug),
                     listState = feedStates.listState(board.slug, state.sort),
+                    feedStates = feedStates,
+                    feedSort = state.sort,
+                    preserveEmptyFeedOnAndroidReattach = restoredAndroidControls,
                     onPostClick = onPostClick,
                     // Pager prefetch can compose the same post in neighbouring boards. Only the
                     // settled page may pair with the thread; hidden rows must not claim its keys.
@@ -819,6 +888,7 @@ fun PostListScreen(
                     navigationBarScrollConnection = navigationBarScrollConnection,
                     topBarScrollBehavior = topBarScrollBehavior,
                     attachTopBarScrollBehavior = !restoredAndroidControls,
+                    contentTopInset = topInset,
                     bottomInset = bottomInset,
                 )
             }
@@ -897,6 +967,9 @@ private fun BoardFeed(
     board: Board,
     posts: LazyPagingItems<FeedPost>,
     listState: LazyListState,
+    feedStates: HomeFeedStates,
+    feedSort: FeedSort,
+    preserveEmptyFeedOnAndroidReattach: Boolean,
     onPostClick: (FeedPost) -> Unit,
     sharedWithThread: Boolean,
     onSignInClick: () -> Unit,
@@ -905,19 +978,75 @@ private fun BoardFeed(
     navigationBarScrollConnection: NavigationBarScrollConnection,
     topBarScrollBehavior: TopAppBarScrollBehavior,
     attachTopBarScrollBehavior: Boolean,
+    /** The inset retained inside the scrolling list while Android glass draws over it. */
+    contentTopInset: Dp,
     /** The bottom bar's height, which the list scrolls under rather than stopping at. */
     bottomInset: Dp,
 ) {
     val refreshState = posts.loadState.refresh
     val appendState = posts.loadState.append
-    val showSkeleton = posts.itemCount == 0 && refreshState is LoadState.Loading
+    val restoredAndroidControls = LocalRestoredAndroidControls.current
+    val pullToRefreshState = rememberPullToRefreshState()
+    val sourceRefreshState = posts.loadState.source.refresh
+    val mediatorRefreshState = posts.loadState.mediator?.refresh
+    var hasDisplayedRows by remember(feedStates, board.slug, feedSort) {
+        mutableStateOf(feedStates.hasDisplayedPosts(board.slug, feedSort))
+    }
+    var mediatorRefreshInProgress by remember(feedStates, board.slug, feedSort) { mutableStateOf(false) }
+    var mediatorRefreshCompleted by remember(feedStates, board.slug, feedSort) { mutableStateOf(false) }
+
+    LaunchedEffect(posts.itemCount, feedStates, board.slug, feedSort) {
+        if (preserveEmptyFeedOnAndroidReattach && posts.itemCount > 0) {
+            feedStates.markDisplayedPosts(board.slug, feedSort)
+            hasDisplayedRows = true
+        }
+    }
+    LaunchedEffect(mediatorRefreshState) {
+        when (mediatorRefreshState) {
+            is LoadState.Loading -> {
+                mediatorRefreshInProgress = true
+                mediatorRefreshCompleted = false
+            }
+            is LoadState.NotLoading -> if (mediatorRefreshInProgress) {
+                mediatorRefreshInProgress = false
+                mediatorRefreshCompleted = true
+            }
+            is LoadState.Error -> {
+                mediatorRefreshInProgress = false
+                mediatorRefreshCompleted = false
+            }
+            null -> Unit
+        }
+    }
+    LaunchedEffect(posts.itemCount, sourceRefreshState, mediatorRefreshState, mediatorRefreshCompleted, hasDisplayedRows) {
+        // Opening a thread writes its read mark. Room invalidates the feed query, and Paging can
+        // briefly attach a fresh presenter with zero rows and NotLoading before that query returns.
+        // Retain the existing skeleton for a feed known to have had content; do not show EmptyFeedState
+        // unless a completed mediator refresh and its replacement source both confirm zero rows.
+        if (
+            preserveEmptyFeedOnAndroidReattach &&
+            posts.itemCount == 0 &&
+            hasDisplayedRows &&
+            mediatorRefreshCompleted &&
+            sourceRefreshState is LoadState.NotLoading &&
+            mediatorRefreshState is LoadState.NotLoading
+        ) {
+            feedStates.clearDisplayedPosts(board.slug, feedSort)
+            hasDisplayedRows = false
+            mediatorRefreshCompleted = false
+        }
+    }
+    val showSkeleton =
+        posts.itemCount == 0 &&
+            (refreshState is LoadState.Loading ||
+                (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error))
     // 综合 is the front page rather than a board, so it is the one place "read something else"
     // cannot point at.
     val elsewhere = onBrowseElsewhere.takeIf { board.slug != null }
 
     // Replace the loading placeholder as soon as rows arrive, without composing two overlapping feeds.
     when {
-        showSkeleton -> FeedSkeleton()
+        showSkeleton -> FeedSkeleton(Modifier.padding(top = contentTopInset))
 
         // An error only takes over the screen when there is nothing cached to show. With
         // rows on screen the failure is not worth losing the content over.
@@ -935,6 +1064,7 @@ private fun BoardFeed(
                 // saying so.
                 onOpenBrowser = { onRecoverInBrowser(error.webViewUrl(NodeSeekSite.BASE_URL)) },
                 onVerify = onRecoverInBrowser,
+                modifier = Modifier.padding(top = contentTopInset),
                 onSignIn = onSignInClick,
                 boardTitle = board.title.takeIf { board.slug != null },
                 onBrowseElsewhere = elsewhere,
@@ -942,7 +1072,10 @@ private fun BoardFeed(
         }
 
         posts.itemCount == 0 && refreshState is LoadState.NotLoading ->
-            EmptyFeedState(onBrowseElsewhere = elsewhere)
+            EmptyFeedState(
+                modifier = Modifier.padding(top = contentTopInset),
+                onBrowseElsewhere = elsewhere,
+            )
 
         else -> {
             // The rows carry their author's face, and one HTML page hands over fifty
@@ -954,7 +1087,7 @@ private fun BoardFeed(
             PrefetchAvatars(
                 listState = listState,
                 itemCount = posts.itemCount,
-                size = CardAvatarSize,
+                size = if (LocalDisplayDensity.current == DisplayDensity.COMPACT) CompactCardAvatarSize else CardAvatarSize,
                 urlAt = { index -> posts.peek(index)?.summary?.avatarUrl },
             )
             val pressHaptics = rememberPlatformHaptics()
@@ -963,6 +1096,16 @@ private fun BoardFeed(
                 onRefresh = {
                     pressHaptics.refreshTriggered()
                     posts.refresh()
+                },
+                state = pullToRefreshState,
+                indicator = {
+                    if (!restoredAndroidControls || refreshState !is LoadState.Loading) {
+                        AdaptivePullToRefreshIndicator(
+                            state = pullToRefreshState,
+                            isRefreshing = refreshState is LoadState.Loading,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
                 },
             ) {
                 LazyColumn(
@@ -994,7 +1137,7 @@ private fun BoardFeed(
                     contentPadding = PaddingValues(
                         start = LayerPageGutter,
                         end = LayerPageGutter,
-                        top = Spacing.xs,
+                        top = contentTopInset + (if (restoredAndroidControls) 0.dp else Spacing.xs),
                         bottom = FeedBottomClearance + bottomInset,
                     ),
                     verticalArrangement = Arrangement.spacedBy(LayerCardGap),
@@ -1003,18 +1146,38 @@ private fun BoardFeed(
                         count = posts.itemCount,
                         key = posts.itemKey { it.summary.postId },
                     ) { index ->
-                        // Null is a counted row outside the loaded window, not a missing
-                        // one. Skipping it would collapse the space it is holding and
-                        // undo the stable indices placeholders were turned on for.
-                        when (val post = posts[index]) {
-                            null -> FeedRowPlaceholder()
+                        Box(Modifier.fillMaxWidth()) {
+                            // Null is a counted row outside the loaded window, not a missing
+                            // one. Skipping it would collapse the space it is holding and
+                            // undo the stable indices placeholders were turned on for.
+                            when (val post = posts[index]) {
+                                null -> FeedRowPlaceholder()
 
-                            else ->
-                                PostRow(
-                                    post = post,
-                                    onClick = { onPostClick(post) },
-                                    sharedWithThread = sharedWithThread,
-                                )
+                                else ->
+                                    PostRow(
+                                        post = post,
+                                        onClick = { onPostClick(post) },
+                                        sharedWithThread = sharedWithThread,
+                                    )
+                            }
+                            if (restoredAndroidControls && index == 0 && refreshState is LoadState.Loading) {
+                                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        modifier = Modifier.size(52.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = 2.dp,
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            PlazaSpinner(
+                                                modifier = Modifier.size(28.dp),
+                                                size = 28.dp,
+                                                strokeWidth = 3.dp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (appendState is LoadState.Loading) {
@@ -1656,8 +1819,9 @@ internal fun PostRow(
     sharedWithThread: Boolean = false,
 ) {
     val summary = post.summary
+    val compact = LocalDisplayDensity.current == DisplayDensity.COMPACT
     if (summary.isPinned) {
-        PinnedRow(summary.title, onClick, modifier)
+        PinnedRow(summary.title, onClick, modifier, compact = compact)
         return
     }
     LayerCard(
@@ -1665,8 +1829,8 @@ internal fun PostRow(
         modifier = modifier.fillMaxWidth(),
         // 已读标记: the card's own fill, so the state is a block rather than one line of quieter text.
         containerColor = readMarkCardColor(post.isRead),
-        contentPadding = PostCardPadding,
-        verticalArrangement = Arrangement.spacedBy(PostCardLineGap),
+        contentPadding = if (compact) CompactPostCardPadding else PostCardPadding,
+        verticalArrangement = Arrangement.spacedBy(if (compact) CompactPostCardLineGap else PostCardLineGap),
         selected = LocalSelectedPostId.current == summary.postId,
     ) {
         Row(
@@ -1676,7 +1840,7 @@ internal fun PostRow(
             UserAvatar(
                 url = summary.avatarUrl,
                 name = summary.authorName,
-                size = CardAvatarSize,
+                size = if (compact) CompactCardAvatarSize else CardAvatarSize,
                 modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadAvatar(summary.postId, THREAD_ORIGIN_FEED) },
             )
             // Its own row taking all the room the badges leave, so a long name gives way before the
@@ -1707,10 +1871,10 @@ internal fun PostRow(
         }
         Text(
             text = summary.title,
-            style = postCardTitleStyle(),
+            style = postCardTitleStyle(sizeSp = if (compact) 14f else 15f, lineHeightSp = if (compact) 20f else 22f),
             color = readMarkTitleColor(post.isRead),
             fontWeight = readMarkTitleWeight(post.isRead),
-            maxLines = 2,
+            maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadTitle(summary.postId, THREAD_ORIGIN_FEED) },
         )
@@ -1768,6 +1932,9 @@ private val PostCardPadding = PaddingValues(start = 14.dp, end = 14.dp, top = Sp
 
 /** Between the card's three lines. */
 private val PostCardLineGap = 6.dp
+private val CompactPostCardPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+private val CompactPostCardLineGap = 3.dp
+private val CompactCardAvatarSize = 16.dp
 
 /**
  * A pinned notice: one line on a tonal strip, above the cards rather than among them.
@@ -1782,16 +1949,17 @@ private fun PinnedRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) = CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
+        shape = if (compact) RoundedCornerShape(12.dp) else MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth().heightIn(min = 36.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 30.dp else 36.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = if (compact) 4.dp else Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
@@ -1841,8 +2009,9 @@ private inline fun Modifier.thenIf(
  */
 @Composable
 private fun FeedSkeleton(modifier: Modifier = Modifier) {
-    val widths = listOf(0.88f, 0.68f, 0.94f, 0.75f, 0.84f)
-    val metaWidths = listOf(0.52f, 0.44f, 0.57f, 0.40f, 0.49f)
+    val compact = LocalDisplayDensity.current == DisplayDensity.COMPACT
+    val widths = if (compact) listOf(0.88f, 0.68f, 0.94f, 0.75f, 0.84f, 0.72f, 0.90f, 0.66f) else listOf(0.88f, 0.68f, 0.94f, 0.75f, 0.84f)
+    val metaWidths = if (compact) listOf(0.52f, 0.44f, 0.57f, 0.40f, 0.49f, 0.46f, 0.54f, 0.42f) else listOf(0.52f, 0.44f, 0.57f, 0.40f, 0.49f)
 
     Column(
         modifier
@@ -1869,6 +2038,25 @@ internal fun FeedRowPlaceholder(
     titleFraction: Float = 0.82f,
     metaFraction: Float = 0.48f,
 ) {
+    if (LocalDisplayDensity.current == DisplayDensity.COMPACT) {
+        val compactTitleLine = with(LocalDensity.current) {
+            postCardTitleStyle(sizeSp = 14f, lineHeightSp = 20f).lineHeight.toDp()
+        }
+        LayerCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = CompactPostCardPadding,
+            verticalArrangement = Arrangement.spacedBy(CompactPostCardLineGap),
+        ) {
+            Box(Modifier.fillMaxWidth().height(compactTitleLine), contentAlignment = Alignment.CenterStart) {
+                SkeletonBar(fraction = titleFraction, height = 14.dp)
+            }
+            Row(Modifier.height(CompactCardAvatarSize), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(CompactCardAvatarSize).clip(AvatarShape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                SkeletonBar(fraction = metaFraction, height = 11.dp, modifier = Modifier.padding(start = Spacing.sm))
+            }
+        }
+        return
+    }
     LayerCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PostCardPadding,

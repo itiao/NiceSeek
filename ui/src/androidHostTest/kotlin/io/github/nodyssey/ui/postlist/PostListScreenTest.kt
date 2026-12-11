@@ -1,13 +1,17 @@
 package io.github.nodyssey.ui.postlist
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -42,8 +46,10 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
+import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
@@ -51,6 +57,7 @@ import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.designsys.theme.PlazaTheme
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,6 +82,20 @@ import org.robolectric.annotation.GraphicsMode
 class PostListScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    /** Count actual transitions of this board's retained list from a scrolled position to its top. */
+    @Composable
+    private fun CountReturnToTop(state: LazyListState, onReturnToTop: () -> Unit) {
+        LaunchedEffect(state) {
+            var wasScrolled = state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0
+            snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+                .collect { (index, offset) ->
+                    val atTop = index == 0 && offset == 0
+                    if (wasScrolled && atTop) onReturnToTop()
+                    wasScrolled = !atTop
+                }
+        }
+    }
 
     private val boards =
         listOf(
@@ -199,6 +220,24 @@ class PostListScreenTest {
      * than to whichever board the site happens to list second.
      */
     @Test
+    fun `compact display density shortens feed post title line box`() {
+        var density by mutableStateOf(DisplayDensity.STANDARD)
+        val title = "这是一个很长的首页帖子标题，用来验证紧凑密度确实压缩信息流卡片显示高度。".repeat(3)
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalDisplayDensity provides density) {
+                    PostRow(post = feedPost(42, title), onClick = {})
+                }
+            }
+        }
+        val titleNode = composeRule.onNodeWithText(title, useUnmergedTree = true)
+        val standardHeight = titleNode.fetchSemanticsNode().boundsInRoot.height
+        composeRule.runOnIdle { density = DisplayDensity.COMPACT }
+        val compactHeight = titleNode.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Compact title should occupy fewer lines: standard=$standardHeight compact=$compactHeight", compactHeight < standardHeight)
+    }
+
+    @Test
     fun `swiping the feed sideways selects the next board`() {
         var slug: String? = "unset"
         setScreen((1..40).map { feedPost(it.toLong(), "post $it") }, onBoardClick = { slug = it })
@@ -264,36 +303,59 @@ class PostListScreenTest {
     }
 
     /**
-     * Each board is a page with a scroll position of its own — the point of the boards being pages
-     * at all. Coming back to one used to mean coming back to the top of it.
+     * A board change is navigation, not a refresh or a request to jump the reader to the top.
+     * Count real PagingSource refresh loads and observe the front-page list state itself, rather than
+     * inferring either behavior from recomposition.
      */
     @Test
-    fun `a board keeps its own place in the feed`() {
+    fun `switching boards neither refreshes nor scrolls the current feed to top`() {
         val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
+        var refreshes = 0
+        val pager =
+            Pager(PagingConfig(pageSize = 20, enablePlaceholders = false)) {
+                object : PagingSource<Int, FeedPost>() {
+                    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FeedPost> {
+                        if (params is LoadParams.Refresh) refreshes++
+                        return LoadResult.Page(posts, prevKey = null, nextKey = null)
+                    }
+                    override fun getRefreshKey(state: PagingState<Int, FeedPost>): Int? = null
+                }
+            }
+        val feedStates = HomeFeedStates()
+        val frontPageListState = feedStates.listState(null, FeedSort.LAST_REPLY)
+        var topJumps by mutableIntStateOf(0)
         var state by mutableStateOf(PostListUiState(boards = boards))
         composeRule.setContent {
             PlazaTheme {
-                ScreenUnderTest(
-                    posts = posts,
-                    refresh = LoadState.NotLoading(false),
-                    append = LoadState.NotLoading(true),
+                val scope = rememberCoroutineScope()
+                val feed = remember { pager.flow.cachedIn(scope) }
+                CountReturnToTop(frontPageListState) { topJumps++ }
+                PostListScreen(
                     state = state,
+                    postsFor = { feed.collectAsLazyPagingItems() },
+                    feedStates = feedStates,
                     onPostClick = {},
-                    onBoardClick = {},
+                    onBoardClick = { slug -> state = state.copy(categorySlug = slug) },
                     onSortChange = {},
+                    onSignInClick = {},
                     onRecoverInBrowser = {},
                 )
             }
         }
 
+        composeRule.onNodeWithText("post 1").assertIsDisplayed()
+        assertEquals(1, refreshes)
         feedList().performScrollToIndex(20)
         composeRule.onNodeWithText("post 21").assertIsDisplayed()
         composeRule.runOnIdle { state = state.copy(categorySlug = "tech") }
         composeRule.onNodeWithText("post 1").assertIsDisplayed()
-
         composeRule.runOnIdle { state = state.copy(categorySlug = null) }
-
         composeRule.onNodeWithText("post 21").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals("Switching sections must not refresh the feed", 1, refreshes)
+            assertEquals("Switching sections must not jump the retained list to top", 0, topJumps)
+            assertTrue(frontPageListState.firstVisibleItemIndex > 0)
+        }
     }
 
     /**
@@ -374,6 +436,60 @@ class PostListScreenTest {
     }
 
     /**
+     * Room invalidates the feed query when opening a thread records its read mark. Reattaching the
+     * list can briefly produce an empty, NotLoading presenter before the cached rows are delivered;
+     * that window must not be mistaken for a genuinely empty board.
+     */
+    @Test
+    fun `returning to a previously populated feed does not show empty state during presenter reattach`() {
+        val cachedPosts = (1..40).map { feedPost(it.toLong(), "post $it") }
+        var posts by mutableStateOf(cachedPosts)
+        var showingList by mutableStateOf(true)
+        val retainedStates = HomeFeedStates()
+        val retainedListState = retainedStates.listState(null, FeedSort.LAST_REPLY)
+        composeRule.setContent {
+            PlazaTheme {
+                if (showingList) {
+                    ScreenUnderTest(
+                        posts = posts,
+                        refresh = LoadState.NotLoading(false),
+                        append = LoadState.NotLoading(true),
+                        state = PostListUiState(boards = boards),
+                        feedStates = retainedStates,
+                        onPostClick = {},
+                        onBoardClick = {},
+                        onSortChange = {},
+                        onRecoverInBrowser = {},
+                        restoredAndroidControls = true,
+                    )
+                } else {
+                    androidx.compose.material3.Text("thread detail")
+                }
+            }
+        }
+        feedList().performScrollToIndex(20)
+        composeRule.onNodeWithText("post 21").assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue(retainedStates.hasDisplayedPosts(null, FeedSort.LAST_REPLY)) }
+        composeRule.runOnIdle { showingList = false }
+        composeRule.onNodeWithText("thread detail").assertIsDisplayed()
+        composeRule.runOnIdle {
+            posts = emptyList()
+            showingList = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+        composeRule.runOnIdle { posts = cachedPosts }
+        composeRule.onNodeWithText("post 21").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(20, retainedListState.firstVisibleItemIndex) }
+    }
+
+    @Test
+    fun `a feed with no previously displayed rows still renders its genuine empty state`() {
+        setScreen(emptyList())
+        composeRule.onNodeWithText("这里还没有帖子").assertIsDisplayed()
+    }
+
+    /**
      * And it reloads on the way: 新帖 is the one thing a reader taps 首页 for while already on 首页.
      *
      * A real [Pager] rather than the hand-built [PagingData] the rest of the file uses — `refresh()`
@@ -381,19 +497,22 @@ class PostListScreenTest {
      * deleted. Counting how many times the source is asked for is what makes the reload observable.
      */
     @Test
-    fun `a reselect reloads the feed`() {
+    fun `a reselect refreshes and returns the feed to top exactly once`() {
         val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
-        var loads = 0
+        var refreshes = 0
         val pager =
             Pager(PagingConfig(pageSize = 20, enablePlaceholders = false)) {
-                loads++
                 object : PagingSource<Int, FeedPost>() {
-                    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FeedPost> =
-                        LoadResult.Page(posts, prevKey = null, nextKey = null)
-
+                    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FeedPost> {
+                        if (params is LoadParams.Refresh) refreshes++
+                        return LoadResult.Page(posts, prevKey = null, nextKey = null)
+                    }
                     override fun getRefreshKey(state: PagingState<Int, FeedPost>): Int? = null
                 }
             }
+        val feedStates = HomeFeedStates()
+        val frontPageListState = feedStates.listState(null, FeedSort.LAST_REPLY)
+        var topJumps by mutableIntStateOf(0)
         var requests by mutableStateOf(0)
         composeRule.setContent {
             PlazaTheme {
@@ -401,9 +520,11 @@ class PostListScreenTest {
                 // alongside the page drawing it, and one cache is what makes that one source.
                 val scope = rememberCoroutineScope()
                 val feed = remember { pager.flow.cachedIn(scope) }
+                CountReturnToTop(frontPageListState) { topJumps++ }
                 PostListScreen(
                     state = PostListUiState(boards = boards),
                     postsFor = { feed.collectAsLazyPagingItems() },
+                    feedStates = feedStates,
                     onPostClick = {},
                     onBoardClick = {},
                     onSortChange = {},
@@ -415,16 +536,16 @@ class PostListScreenTest {
         }
 
         composeRule.onNodeWithText("post 1").assertIsDisplayed()
-        assertEquals(1, loads)
-
+        assertEquals(1, refreshes)
         feedList().performScrollToIndex(20)
         composeRule.onNodeWithText("post 21").assertIsDisplayed()
-
         requests++
         composeRule.waitForIdle()
-
-        // Both halves of the tap: the source asked a second time, and the list back at its start.
-        assertEquals(2, loads)
+        // Count both effects independently: exactly one data refresh and exactly one return to top.
+        composeRule.runOnIdle {
+            assertEquals(2, refreshes)
+            assertEquals(1, topJumps)
+        }
         composeRule.onNodeWithText("post 1").assertIsDisplayed()
     }
 
@@ -748,7 +869,7 @@ class PostListScreenTest {
         composeRule.onNodeWithText("cached post").assertIsDisplayed()
         composeRule.onNodeWithText("需要确认一下你不是机器人").assertIsDisplayed()
         composeRule.onNodeWithText("去验证").assertIsDisplayed()
-        composeRule.onNodeWithText("重试").assertDoesNotExist()
+        composeRule.onNodeWithText("重试").assertIsNotDisplayed()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -909,7 +1030,7 @@ class PostListScreenTest {
         )
 
         composeRule.onNodeWithContentDescription("第 1 / 217 页").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("刷新").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("刷新").assertIsNotDisplayed()
 
         val listNode =
             composeRule.onAllNodes(
@@ -919,13 +1040,13 @@ class PostListScreenTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("刷新").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("第 1 / 217 页").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("第 1 / 217 页").assertIsNotDisplayed()
 
         listNode.performTouchInput { swipeDown(startY = top + 120f, endY = bottom * 0.8f) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("第 1 / 217 页").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("刷新").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("刷新").assertIsNotDisplayed()
     }
 
     @Test
@@ -1030,7 +1151,7 @@ class PostListScreenTest {
             }
         }
         composeRule.waitUntil { loads == 1 }
-        composeRule.onNodeWithContentDescription("刷新").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("刷新").assertIsNotDisplayed()
 
         feedList().performTouchInput { swipeUp(startY = bottom * 0.8f, endY = top + 120f) }
         composeRule.waitForIdle()
@@ -1042,7 +1163,7 @@ class PostListScreenTest {
             assertEquals(0, listState.firstVisibleItemIndex)
             assertEquals(0, listState.firstVisibleItemScrollOffset)
         }
-        composeRule.onNodeWithContentDescription("刷新").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("刷新").assertIsNotDisplayed()
     }
 
     @Test
@@ -1168,7 +1289,7 @@ class PostListScreenTest {
         }
 
         composeRule.onNodeWithContentDescription("第 3 / 12 页").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("刷新").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("刷新").assertIsNotDisplayed()
     }
 
     private companion object {

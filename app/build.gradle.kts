@@ -25,6 +25,41 @@ val hasReleaseSigning =
 // Opt-in personal distribution: retain the test app's ID so a release APK can replace it in place.
 // The build type remains release, so debug-only tools such as LeakCanary are not packaged.
 val echRelease = providers.gradleProperty("nodyssey.echRelease").orNull == "true"
+// `true` preserves the historic test ID; an explicit ID allows an isolated test install.
+val standaloneNiceSeekTestId = providers.gradleProperty("niceseek.testApplicationId").orNull
+val standaloneNiceSeekApplicationId =
+    when (standaloneNiceSeekTestId) {
+        "true" -> "io.github.itiao.niceseek.test"
+        null, "false" -> null
+        else -> requireNotNull(standaloneNiceSeekTestId)
+    }
+val standaloneNiceSeekTest = standaloneNiceSeekApplicationId != null
+
+/** Generates a variant's launcher shortcuts with that variant's actual applicationId. */
+abstract class GenerateShortcuts : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val template: RegularFileProperty
+
+    @get:Input
+    abstract val applicationId: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val placeholder = "\${applicationId}"
+        val text = template.get().asFile.readText()
+        val packages = Regex("""android:targetPackage="([^"]*)"""").findAll(text).map { it.groupValues[1] }.toList()
+        check(packages.isNotEmpty() && packages.all { it == placeholder }) {
+            "Every android:targetPackage in ${template.get().asFile} must be $placeholder, found $packages"
+        }
+        val output = outputDirectory.get().asFile.resolve("xml/shortcuts.xml")
+        output.parentFile.mkdirs()
+        output.writeText(text.replace(placeholder, applicationId.get()))
+    }
+}
 
 // Local JVM tests need the desktop JNI binary, not the Android AAR's copy of the same classes.
 configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
@@ -34,7 +69,7 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 android {
     namespace = "io.github.nodyssey"
     defaultConfig {
-        applicationId = "io.github.nodyssey"
+        applicationId = standaloneNiceSeekApplicationId ?: "io.github.nodyssey"
         // Select the JUnit 4 runner explicitly on every supported Android version.
         // The ECH workflow also rejects successful invocations that discover zero tests.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -72,10 +107,11 @@ android {
             if (providers.gradleProperty("nodyssey.codeShrinkOnly").orNull == "true") {
                 isShrinkResources = false
             }
-            if (echRelease) {
+            if (echRelease && !standaloneNiceSeekTest) {
                 applicationIdSuffix = ".debug"
                 isDebuggable = false
             }
+            if (standaloneNiceSeekTest) isDebuggable = false
 
             /*
              * The two ABIs a phone can actually be. Everything else in this file ships on every
@@ -122,6 +158,17 @@ android {
     sourceSets["test"].kotlin.directories.add(
         project(":shared").projectDir.resolve("src/androidHostTest/kotlin/io/github/nodyssey/data/doubles").path,
     )
+}
+
+androidComponents {
+    onVariants { variant ->
+        val generateShortcuts =
+            tasks.register<GenerateShortcuts>("generate${variant.name.replaceFirstChar(Char::uppercaseChar)}Shortcuts") {
+                template.set(layout.projectDirectory.file("src/main/res/xml/shortcuts.xml"))
+                applicationId.set(variant.applicationId)
+            }
+        variant.sources.res?.addGeneratedSourceDirectory(generateShortcuts, GenerateShortcuts::outputDirectory)
+    }
 }
 
 dependencies {
@@ -233,6 +280,8 @@ dependencies {
 
     // Networking: OkHttp shares its cookie jar with the WebView used for login.
     implementation(libs.okhttp)
+    // Android's clients can transparently negotiate and decode Brotli responses.
+    implementation(libs.okhttp.brotli)
     // 加密 DNS: the `Dns` implementation behind `AppDns`. See `core/net/AppDns.kt`.
     implementation(libs.okhttp.dnsoverhttps)
     // Standalone ECH for Android 8–16; Android 17 retains its native TLS implementation.

@@ -2,9 +2,14 @@ package io.github.nodyssey.ui.settings
 
 import io.github.nodyssey.data.diagnostics.AppIdentity
 import io.github.nodyssey.data.diagnostics.DeviceIdentity
+import io.github.nodyssey.data.diagnostics.EgressComparison
+import io.github.nodyssey.data.diagnostics.EgressSide
+import io.github.nodyssey.data.diagnostics.EgressTrace
+import io.github.nodyssey.data.diagnostics.IpFamily
 import io.github.nodyssey.data.diagnostics.NetworkDiagnostics
 import io.github.nodyssey.data.diagnostics.NetworkEnvironment
 import io.github.nodyssey.data.diagnostics.NetworkTransport
+import io.github.nodyssey.data.diagnostics.PostResponseDiagnostic
 import io.github.nodyssey.data.diagnostics.ProbeResult
 import io.github.nodyssey.data.diagnostics.ProbeTarget
 import io.github.nodyssey.data.diagnostics.ProbeTiming
@@ -22,13 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 
-/**
- * 网络自检's sequencing, which is the part of this screen that can be wrong without looking wrong.
- *
- * Two probes overlapping would still fill every row in, with numbers that describe two transfers
- * sharing one connection — a screen that reports half the real speed on exactly the connections it
- * was built to measure. Nothing on screen would say so, which is why it is pinned here.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NetworkCheckViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -44,37 +42,80 @@ class NetworkCheckViewModelTest {
     fun `the second probe does not start until the first has answered`() = runTest(dispatcher) {
         NetworkCheckViewModel(diagnostics)
         advanceUntilIdle()
-
-        // The forum probe is still in flight, so nothing may have asked for the second one yet —
-        // two transfers on the wire at once is the failure this whole ordering exists to prevent.
         assertEquals(listOf(ProbeTarget.FORUM), diagnostics.started)
-
         diagnostics.answer(ProbeTarget.FORUM)
         advanceUntilIdle()
         assertEquals(listOf(ProbeTarget.FORUM, ProbeTarget.UPDATES), diagnostics.started)
     }
 
     @Test
+    fun `recent search failure and egress comparison are included in state`() = runTest(dispatcher) {
+        diagnostics.postFailure = failure("post")
+        diagnostics.searchFailure = failure("search")
+        diagnostics.egress =
+            EgressComparison(
+                native = EgressSide.Answered(EgressTrace(IpFamily.V4, "HKG", "HK", "http/2", "TLSv1.3")),
+                webView = EgressSide.Answered(EgressTrace(IpFamily.V6, "NRT", "JP", "http/3", "TLSv1.3")),
+                sameAddress = false,
+            )
+        val viewModel = NetworkCheckViewModel(diagnostics)
+        advanceUntilIdle()
+        diagnostics.answer(ProbeTarget.FORUM)
+        advanceUntilIdle()
+        diagnostics.answer(ProbeTarget.UPDATES)
+        advanceUntilIdle()
+
+        assertEquals(diagnostics.postFailure, viewModel.uiState.value.postFailure)
+        assertEquals(diagnostics.searchFailure, viewModel.uiState.value.searchFailure)
+        assertEquals(diagnostics.egress, viewModel.uiState.value.egress)
+        assertEquals(1, diagnostics.egressCalls)
+    }
+
+    @Test
     fun `asking again while a run is in flight does not start a second one`() = runTest(dispatcher) {
         val viewModel = NetworkCheckViewModel(diagnostics)
         advanceUntilIdle()
-
         viewModel.run()
         viewModel.run()
         advanceUntilIdle()
-
         assertEquals(listOf(ProbeTarget.FORUM), diagnostics.started)
     }
 }
 
-/**
- * Probes that answer only when told to, so a test can observe the gap between one starting and the
- * next. A fake that returned immediately would pass whether the ViewModel sequenced its calls or
- * fired both at once.
- */
+private fun failure(query: String) =
+    PostResponseDiagnostic(
+        recordedAtMillis = 1_794_643_682_000L,
+        requestedUrl = "https://www.nodeseek.com/search?keyword=$query",
+        finalUrl = "https://www.nodeseek.com/search?keyword=$query",
+        statusCode = 403,
+        server = "cloudflare",
+        cfRay = null,
+        cfMitigated = false,
+        contentType = "html",
+        sampledBytes = 128,
+        bodyFeatures = listOf("cf-block-page"),
+        sentCookieNames = listOf("session"),
+        receivedCookieNames = emptyList(),
+        remoteAddress = null,
+        protocol = "h2",
+        tlsVersion = "TLSv1.3",
+        routeEchBytes = null,
+    )
+
 private class FakeNetworkDiagnostics : NetworkDiagnostics {
     val started = mutableListOf<ProbeTarget>()
     private val pending = mutableMapOf<ProbeTarget, CompletableDeferred<ProbeResult>>()
+    var postFailure: PostResponseDiagnostic? = null
+    var searchFailure: PostResponseDiagnostic? = null
+    var egress: EgressComparison? = null
+    var egressCalls = 0
+
+    override suspend fun recentPostFailure(): PostResponseDiagnostic? = postFailure
+    override suspend fun recentSearchFailure(): PostResponseDiagnostic? = searchFailure
+    override suspend fun egressComparison(): EgressComparison? {
+        egressCalls++
+        return egress
+    }
 
     override suspend fun environment(): NetworkEnvironment =
         NetworkEnvironment(

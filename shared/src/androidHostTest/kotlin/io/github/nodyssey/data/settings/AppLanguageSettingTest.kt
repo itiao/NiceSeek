@@ -23,9 +23,10 @@ import java.nio.file.Files
 class AppLanguageSettingTest {
     /** A build that predates 语言 wrote nothing, and a bad write is the same case. */
     @Test
-    fun `an unreadable stored name falls back to the system`() =
+    fun `removed language names fall back to the system`() =
         runTest {
-            assertEquals(AppLanguage.SYSTEM, storedLanguage(raw = "TRADITIONAL"))
+            assertEquals(AppLanguage.SYSTEM, storedLanguage(raw = "ENGLISH"))
+            assertEquals(AppLanguage.SYSTEM, storedLanguage(raw = "TRADITIONAL_CHINESE"))
         }
 
     private suspend fun CoroutineScope.storedLanguage(raw: String): AppLanguage {

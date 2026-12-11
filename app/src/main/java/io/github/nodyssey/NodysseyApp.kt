@@ -58,7 +58,12 @@ open class NodysseyApp :
     Configuration.Provider {
     /** The one place the dependency graph is built. Everything else receives it. */
     val container: AndroidAppContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        DefaultAppContainer(this, databases = databases)
+        DefaultAppContainer(
+            this,
+            databases = databases,
+            // Resolve lazily: AppWebViewProxy itself reads proxySettings from this container.
+            webViewNetworkState = { webViewProxy.state },
+        )
     }
     private val databases by lazy { AndroidSiteDatabases(this) }
 

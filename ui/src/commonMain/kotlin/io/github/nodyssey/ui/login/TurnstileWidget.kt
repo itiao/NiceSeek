@@ -1,6 +1,7 @@
 package io.github.nodyssey.ui.login
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.plaza.core.net.UserAgent
@@ -25,6 +26,8 @@ import io.github.plaza.core.net.UserAgent
  *   [VerificationState.NotWired], which says so and keeps 登录 disabled rather than sending a
  *   request the site is certain to refuse.
  */
+internal val LocalTurnstileOrigin = compositionLocalOf { NodeSeekSite.BASE_URL }
+
 @Composable
 expect fun TurnstileWidget(
     sitekey: String,
@@ -40,9 +43,10 @@ expect fun TurnstileWidget(
 /**
  * The page both actuals load.
  *
- * Loaded with [NodeSeekSite.BASE_URL] as its base URL rather than from a file or `about:blank`, and
+ * Loaded with [LocalTurnstileOrigin] as its base URL rather than from a file or `about:blank`, and
  * that is load-bearing: a sitekey is bound to the hostnames it may be rendered on, so a widget whose
- * document has no origin — or the wrong one — is refused before the user sees a checkbox.
+ * document has no origin — or the wrong one — is refused before the user sees a checkbox. The local
+ * defaults to [NodeSeekSite.BASE_URL] for the existing sign-in use and can be set to a CFSM panel origin.
  *
  * `render=explicit` with an `onload` callback, which is how the site's own page does it: the script
  * is `async`, so the callback has to exist before it arrives rather than after.

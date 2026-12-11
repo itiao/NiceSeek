@@ -1,6 +1,7 @@
 package io.github.nodyssey
 
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.plaza.core.net.UserAgent
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import io.github.nodyssey.core.NodeSeekSite
@@ -24,6 +25,9 @@ import io.github.nodyssey.ui.tools.InviteRoute
 import io.github.nodyssey.ui.tools.InviteViewModel
 import io.github.nodyssey.ui.tools.LuckyRoute
 import io.github.nodyssey.ui.tools.LuckyViewModel
+import io.github.nodyssey.ui.tools.ProbeNodeRoute
+import io.github.nodyssey.ui.tools.ProbeRoute
+import io.github.nodyssey.ui.tools.ProbeViewModel
 import io.github.nodyssey.ui.tools.RulingRoute
 import io.github.nodyssey.ui.tools.RulingViewModel
 import io.github.nodyssey.ui.tools.VpsCalculatorRoute
@@ -50,6 +54,7 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
             onAboutCommunity = { backStack.add(AboutCommunityKey) },
             onMail = { backStack.add(MailInboxKey) },
             onVpsCalculator = if (container.vpsCalculatorRepository != null) ({ backStack.add(VpsCalculatorKey) }) else null,
+            onProbe = if (container.probeRepository != null) ({ backStack.add(ServerProbeKey) }) else null,
         )
     }
 
@@ -60,6 +65,30 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
             VpsCalculatorRoute(
                 viewModel = viewModel(factory = VpsCalculatorViewModel.factory(container)),
                 saveImage = { bitmap -> saver.save(bitmap, "vps-calculator-${container.clock.nowMillis()}.png") },
+                onBack = { backStack.removeLastOrNull() },
+            )
+        }
+    }
+
+    entry<ServerProbeKey> {
+        container.probeRepository?.let { repository ->
+            ProbeRoute(
+                viewModel = viewModel(factory = ProbeViewModel.factory(repository)),
+                session = container.sessionRepository,
+                userAgent = container.userAgent,
+                challengeEnabled = container.supportsProbeChallenge,
+                onBack = { backStack.removeLastOrNull() },
+                onOpenNode = { panelId, nodeId -> backStack.add(ServerProbeNodeKey(panelId, nodeId)) },
+            )
+        }
+    }
+
+    entry<ServerProbeNodeKey> { key ->
+        container.probeRepository?.let { repository ->
+            ProbeNodeRoute(
+                viewModel = viewModel(factory = ProbeViewModel.factory(repository)),
+                panelId = key.panelId,
+                nodeId = key.nodeId,
                 onBack = { backStack.removeLastOrNull() },
             )
         }

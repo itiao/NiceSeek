@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.nodyssey.data.FeedPost
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.post_badge_awarded
@@ -33,6 +35,9 @@ import io.github.plaza.designsys.theme.LocalPlazaFontScale
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import org.jetbrains.compose.resources.stringResource
+
+/** Density shared by feed cards; standalone previews default to the original standard layout. */
+val LocalDisplayDensity = staticCompositionLocalOf { DisplayDensity.STANDARD }
 
 /**
  * A post card's title — the feed's, a space's and 我的主题帖's at 15/22, as the Lean round's 2a sets

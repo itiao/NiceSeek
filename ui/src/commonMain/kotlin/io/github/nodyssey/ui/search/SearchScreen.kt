@@ -322,12 +322,12 @@ fun SearchScreen(
     Scaffold(modifier = modifier) { padding ->
         Column(
             modifier =
-                Modifier
-                    .padding(padding)
-                    // The Android shell pins search controls to the bottom; keep them above the IME.
-                    .then(if (bottomSearchControls) Modifier.imePadding() else Modifier)
-                    .fillMaxSize()
-                    .readableWidth(),
+            Modifier
+                .padding(padding)
+                // The Android shell pins search controls to the bottom; keep them above the IME.
+                .then(if (bottomSearchControls) Modifier.imePadding() else Modifier)
+                .fillMaxSize()
+                .readableWidth(),
         ) {
             if (!bottomSearchControls) {
                 CollapsingHeader(headerScrollBehavior) {

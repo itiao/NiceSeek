@@ -53,4 +53,6 @@ data class ProfileDestinations(
     val tools: () -> Unit = {},
     val accounts: (() -> Unit)? = null,
     val vpsCalculator: (() -> Unit)? = null,
+    /** Android-only server probe shortcut; absent when the platform has no probe repository. */
+    val probe: (() -> Unit)? = null,
 )

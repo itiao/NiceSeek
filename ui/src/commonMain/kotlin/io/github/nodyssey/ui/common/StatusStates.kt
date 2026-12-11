@@ -25,6 +25,7 @@ import io.github.nodyssey.ui.common.siteName
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_back
 import io.github.nodyssey.ui.resources.action_open_in_browser
+import io.github.nodyssey.ui.resources.action_open_in_external_browser
 import io.github.nodyssey.ui.resources.action_retry
 import io.github.nodyssey.ui.resources.action_sign_in
 import io.github.nodyssey.ui.resources.action_sign_out
@@ -63,6 +64,9 @@ import io.github.nodyssey.ui.resources.status_rate_limited_body
 import io.github.nodyssey.ui.resources.status_rate_limited_title
 import io.github.nodyssey.ui.resources.status_search_sign_in_body
 import io.github.nodyssey.ui.resources.status_search_sign_in_title
+import io.github.nodyssey.ui.resources.status_security_check_body_external
+import io.github.nodyssey.ui.resources.status_security_check_body_webview
+import io.github.nodyssey.ui.resources.status_security_check_title
 import io.github.nodyssey.ui.resources.status_session_stale_body
 import io.github.nodyssey.ui.resources.status_session_stale_title
 import io.github.nodyssey.ui.resources.status_sign_in_body
@@ -76,6 +80,7 @@ import io.github.nodyssey.ui.resources.status_signed_out_title
 import io.github.nodyssey.ui.resources.status_unknown_title
 import io.github.nodyssey.ui.resources.status_unparsable_body
 import io.github.nodyssey.ui.resources.status_unparsable_title
+import io.github.nodyssey.ui.settings.embeddedWebViewPassesSiteSecurityCheck
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.designsys.component.LoadingState
 import io.github.plaza.designsys.component.PlazaIcons
@@ -105,6 +110,8 @@ import org.jetbrains.compose.resources.stringResource
 fun SiteError.shortMessage(): String =
     when (this) {
         is SiteError.Cloudflare -> stringResource(Res.string.status_challenge_title)
+
+        is SiteError.SecurityCheck -> stringResource(Res.string.status_security_check_title)
 
         SiteError.LoginRequired -> stringResource(Res.string.status_sign_in_title)
 
@@ -174,6 +181,7 @@ fun SiteErrorState(
      * that has nowhere to go back to (a tab root) shows none rather than a button that lies.
      */
     onBack: (() -> Unit)? = null,
+    onOpenExternalBrowser: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val extra = LocalPlazaExtraColors.current
@@ -194,6 +202,27 @@ fun SiteErrorState(
                 secondaryAction = retry,
                 modifier = modifier,
             )
+
+        is SiteError.SecurityCheck -> {
+            val embedded = embeddedWebViewPassesSiteSecurityCheck
+            StatusView(
+                icon = Icons.Default.Warning,
+                shape = StatusShapes.Challenge,
+                containerColor = extra.warningContainer,
+                iconColor = extra.onWarningContainer,
+                title = stringResource(Res.string.status_security_check_title),
+                description = stringResource(
+                    if (embedded) Res.string.status_security_check_body_webview else Res.string.status_security_check_body_external,
+                    siteName,
+                ),
+                primaryAction = StatusAction(
+                    stringResource(if (embedded) Res.string.action_open_in_browser else Res.string.action_open_in_external_browser),
+                    if (embedded) onOpenBrowser else (onOpenExternalBrowser ?: onOpenBrowser),
+                ),
+                secondaryAction = retry,
+                modifier = modifier,
+            )
+        }
 
         SiteError.LoginRequired ->
             StatusView(

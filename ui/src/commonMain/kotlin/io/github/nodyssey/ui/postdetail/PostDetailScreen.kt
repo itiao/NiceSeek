@@ -673,7 +673,7 @@ fun PostDetailScreen(
     // Keyed on the pages themselves rather than on how many comments there are: a jump swaps one page
     // of ten floors for another page of ten floors, so a count would not change and the effect would
     // never re-run against the content it was waiting for.
-    LaunchedEffect(state.pendingScroll, state.commentPages, state.isLoading) {
+    LaunchedEffect(state.pendingScroll, state.commentPages, state.isLoading, state.body != null) {
         val target = state.pendingScroll ?: return@LaunchedEffect
         // A notification can name a new reply on an already cached page. The cached rows are
         // readable while refreshing, but must not consume the jump before the new snapshot lands.
@@ -686,15 +686,17 @@ fun PostDetailScreen(
         // about a floor on page 1 used to be answered against a list with nothing in it — scrolled to
         // the top, marked handled, and gone by the time the floors arrived. Waiting for a comment
         // from that page or later covers the deleted-page case too, where its own never turn up.
-        if (state.commentPages.none { it >= target.page }) return@LaunchedEffect
+        val floorNumber = target.floor?.let { NodeSeekSite.parseFloorNumber(it) }
+        val openingPostReady = floorNumber == 0 && state.body != null && !state.onlyAuthor
+        if (!openingPostReady && state.commentPages.none { it >= target.page }) return@LaunchedEffect
         // The floor when the site named one and it is on the page; otherwise the page's own start.
         // A floor can be missing from the page it was computed for — it was deleted, or the thread
         // was renumbered under it — and landing on the right page beats not moving at all.
-        val index = target.floor?.let { state.indexAtOrAfterFloor(it, target.page) }
+        val index = floorNumber?.let { state.indexAtOrAfterFloor("#$it", target.page) }
             ?: state.firstIndexOfPage(target.page)
             ?: (state.headerItemCount + state.comments.size - 1).coerceAtLeast(0)
         listState.scrollToItem(index)
-        highlightedFloor = target.floor
+        highlightedFloor = floorNumber?.let { "#$it" }
         onScrollHandled()
     }
     /**
@@ -765,11 +767,18 @@ fun PostDetailScreen(
                 state.pendingScroll == null && prependAnchor == null && !pendingBottom,
         )
     fun jumpToFloor(floor: String) {
-        val index = if (floor == "#0" && state.firstLoadedPage == 1 && !state.onlyAuthor) 0 else state.indexOfFloor(floor)
+        val number = NodeSeekSite.parseFloorNumber(floor) ?: return
+        val normalizedFloor = "#$number"
+        val index =
+            if (number == 0 && state.firstLoadedPage == 1 && !state.onlyAuthor && state.body != null) {
+                0
+            } else {
+                state.indexOfFloor(normalizedFloor)
+            }
         if (index != null) {
             scope.launch {
                 listState.animateScrollToItem(index)
-                highlightedFloor = floor
+                highlightedFloor = normalizedFloor
             }
         } else {
             onJumpToFloor(floor)
@@ -2697,7 +2706,7 @@ private fun OriginalCommentFoot(
             }
             Spacer(Modifier.weight(1f))
             when {
-                onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, compact = true)
+                onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, compact = true, showLabel = false)
                 onReply != null -> FloorActionButton(PlazaIcons.Reply, Res.string.post_reply_action, onClick = onReply, compact = true)
             }
             FloorMoreButton(onMore, compact = true)
@@ -3045,12 +3054,12 @@ private fun RestoredFloorActions(
     onReply: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onMore: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     collected: Boolean? = null,
     collectionCount: Int? = null,
     collectPending: Boolean = false,
     onCollect: (() -> Unit)? = null,
     showMore: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FlowRow(
@@ -3077,7 +3086,7 @@ private fun RestoredFloorActions(
                 FloorActionButton(PlazaIcons.FormatQuote, Res.string.post_quote_action, onClick = onQuote, compact = true)
             }
             when {
-                onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, compact = true)
+                onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, compact = true, showLabel = false)
                 onReply != null -> FloorActionButton(PlazaIcons.Reply, Res.string.post_reply_action, onClick = onReply, compact = true, showLabel = false)
             }
             if (showMore && onMore != null) FloorMoreButton(onMore, compact = true)
@@ -3121,7 +3130,7 @@ private fun CommentFoot(
         ReactionButton(ReactionAction.ChickenLeg, reactions, pending, onReact)
         Spacer(Modifier.weight(1f))
         when {
-            onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit)
+            onEdit != null -> FloorActionButton(Icons.Default.Edit, Res.string.post_edit_action, onClick = onEdit, showLabel = false)
             onReply != null -> FloorActionButton(PlazaIcons.Reply, Res.string.post_reply_action, onClick = onReply)
         }
         FloorMoreButton(onMore)

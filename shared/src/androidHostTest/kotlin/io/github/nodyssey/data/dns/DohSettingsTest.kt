@@ -35,13 +35,15 @@ class DohSettingsTest {
     }
 
     @Test
-    fun `a store nothing has written reads as the defaults`() = runTest {
+    fun `a store nothing has written reads as disabled defaults`() = runTest {
         val config = settings.config.first()
 
         assertEquals(DohConfig(), config)
-        assertTrue(config.resolvesOverHttps())
+        assertFalse(config.enabled)
+        assertFalse(config.resolvesOverHttps())
+        // The default server selection is retained and ready for an explicit opt-in.
         assertEquals(listOf("https://resolver.weishiair.de/dns-query"), config.chain.map { it.url })
-        // Absent is not false: the default asks for both record types, the way a system resolver does.
+        // The default still asks for both record types, the way a system resolver does.
         assertEquals(true, config.includeIPv6)
     }
 
@@ -59,6 +61,21 @@ class DohSettingsTest {
         assertFalse(config.enabled)
         assertFalse(config.resolvesOverHttps())
         assertEquals(listOf("GOOGLE"), config.chain.map { it.id })
+    }
+
+    @Test
+    fun `an explicitly enabled stored resolver stays on`() = runTest {
+        store.dataStore.updateData { preferences ->
+            preferences.toMutablePreferences().apply {
+                set(booleanPreferencesKey("enabled"), true)
+            }
+        }
+
+        val config = settings.config.first()
+
+        assertTrue(config.enabled)
+        assertTrue(config.resolvesOverHttps())
+        assertEquals(listOf("WEISHIAIR"), config.chain.map { it.id })
     }
 
     /** Order, ticks, a preset's overridden addresses and a typed server all come back as they went in. */

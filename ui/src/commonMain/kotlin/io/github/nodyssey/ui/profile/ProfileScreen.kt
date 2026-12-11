@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -104,11 +106,13 @@ import io.github.nodyssey.ui.resources.lottery_title
 import io.github.nodyssey.ui.resources.lottery_unread_results
 import io.github.nodyssey.ui.resources.mail_title
 import io.github.nodyssey.ui.resources.mail_unread
+import io.github.nodyssey.ui.resources.probe_title
 import io.github.nodyssey.ui.resources.profile_attendance_board
 import io.github.nodyssey.ui.resources.profile_attendance_checking
 import io.github.nodyssey.ui.resources.profile_attendance_done
 import io.github.nodyssey.ui.resources.profile_attendance_modes
 import io.github.nodyssey.ui.resources.profile_attendance_title
+import io.github.nodyssey.ui.resources.profile_attendance_signed
 import io.github.nodyssey.ui.resources.profile_chicken
 import io.github.nodyssey.ui.resources.profile_guest_benefit_attendance
 import io.github.nodyssey.ui.resources.profile_guest_benefit_attendance_hint
@@ -377,6 +381,7 @@ fun ProfileScreen(
         val account: @Composable () -> Unit = {
             AccountCard(
                 state,
+                onAttendance = onAttendance,
                 onOpenSpace = destinations.space,
                 onCredit = destinations.credit,
                 onStardust = destinations.stardust,
@@ -387,7 +392,6 @@ fun ProfileScreen(
                 restoredAndroidControls = restoredAndroidControls,
             )
         }
-        val attendance: @Composable () -> Unit = { AttendanceBanner(state, onAttendance, onAttendanceBoard) }
         val sections = profileSections(destinations, hasUnreadLotteryResults, hasUnreadMail, restoredAndroidControls)
         val bottom = Spacing.lg + padding.bottomWithFloatingBar()
         // Under the bottom bar rather than stopping at it — see [withoutBottom].
@@ -418,7 +422,6 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(LayerCardGap),
                     ) {
                         account()
-                        attendance()
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f - PROFILE_ACCOUNT_COLUMN_WEIGHT).fillMaxHeight(),
@@ -437,7 +440,6 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(LayerCardGap),
                 ) {
                     item(key = "account") { account() }
-                    item(key = "attendance") { attendance() }
                     sections.forEach { section ->
                         item(key = section.title.key) { ProfileGridCard(section.tiles) }
                     }
@@ -518,6 +520,7 @@ private fun ProfileSettingsActionRow(
 @Composable
 private fun AccountCard(
     state: ProfileUiState,
+    onAttendance: () -> Unit,
     onOpenSpace: () -> Unit,
     onCredit: () -> Unit,
     onStardust: () -> Unit,
@@ -533,7 +536,12 @@ private fun AccountCard(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         IdentityRow(state, onOpenSpace, onSwitchAccount, onSettings, hasAppUpdate, restoredAndroidControls)
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        // Attendance state can change after the first frame. Keep Android's compact row height fixed
+        // so the balance strip does not jump when its inline action changes.
+        Row(
+            modifier = if (restoredAndroidControls) Modifier.height(PROFILE_BALANCE_ROW_HEIGHT) else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
             val scheme = MaterialTheme.colorScheme
             val balances =
                 listOf(
@@ -551,26 +559,105 @@ private fun AccountCard(
                     onClick = onClick,
                     containerColor = container,
                     shape = connectedBalanceShape(index, balances.lastIndex),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = Spacing.sm),
-                    verticalArrangement = Arrangement.Top,
-                    modifier = Modifier.weight(1f),
+                    contentPadding =
+                        PaddingValues(
+                            horizontal = 10.dp,
+                            vertical = if (restoredAndroidControls) 0.dp else Spacing.sm,
+                        ),
+                    verticalArrangement = if (restoredAndroidControls) Arrangement.Center else Arrangement.Top,
+                    modifier = Modifier.weight(1f).then(
+                        if (restoredAndroidControls) Modifier.fillMaxHeight() else Modifier,
+                    ),
                 ) {
-                    Text(stringResource(label), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium))
+                    val labelStyle =
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = if (restoredAndroidControls) 14.sp else MaterialTheme.typography.labelSmall.lineHeight,
+                        )
+                    Text(stringResource(label), style = labelStyle)
                     val valueStyle =
                         MaterialTheme.typography.titleLarge.copy(
                             fontSize = 18.sp,
-                            lineHeight = 24.sp,
+                            lineHeight = if (restoredAndroidControls) 20.sp else 24.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = TABULAR_FIGURES,
                         )
-                    Text(
-                        text = value,
-                        style = valueStyle,
-                        maxLines = 1,
-                        // Stepped down to fit rather than cut: a third of a phone holds 「344」, not a
-                        // six-digit balance, and clipped digits are a different, wrong number.
-                        autoSize = TextAutoSize.StepBased(minFontSize = BALANCE_MIN_FONT_SIZE, maxFontSize = valueStyle.fontSize),
-                    )
+                    if (index == 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = value,
+                                style = valueStyle,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                                autoSize = TextAutoSize.StepBased(minFontSize = BALANCE_MIN_FONT_SIZE, maxFontSize = valueStyle.fontSize),
+                            )
+                            val reward = profileAttendanceReward(state.hasSignedInToday, state.attendanceGain)
+                            when {
+                                reward != null -> Text(
+                                    text = "+$reward",
+                                    style = valueStyle,
+                                    maxLines = 1,
+                                )
+                                state.hasSignedInToday -> Text(
+                                    text = stringResource(Res.string.profile_attendance_signed),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                else -> {
+                                    val attendanceEnabled = !state.isSigningIn && !state.isAttendanceUnknown
+                                    if (restoredAndroidControls) {
+                                        val attendanceLabel = stringResource(Res.string.profile_attendance_title)
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .height(32.dp)
+                                                    .clickable(
+                                                        enabled = attendanceEnabled,
+                                                        role = Role.Button,
+                                                        onClickLabel = attendanceLabel,
+                                                        onClick = onAttendance,
+                                                    )
+                                                    .padding(horizontal = 2.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = attendanceLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
+                                                color = if (attendanceEnabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = onAttendance,
+                                            enabled = attendanceEnabled,
+                                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                                            modifier = Modifier.heightIn(min = 32.dp),
+                                        ) {
+                                            Text(
+                                                stringResource(Res.string.profile_attendance_title),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = value,
+                            style = valueStyle,
+                            maxLines = 1,
+                            // Stepped down to fit rather than cut; clipped digits would be a different number.
+                            autoSize = TextAutoSize.StepBased(minFontSize = BALANCE_MIN_FONT_SIZE, maxFontSize = valueStyle.fontSize),
+                        )
+                    }
                 }
             }
         }
@@ -609,6 +696,12 @@ private fun connectedBalanceShape(
 
 /** How far a balance steps down before it gives up fitting — still larger than the label above it. */
 private val BALANCE_MIN_FONT_SIZE = 13.sp
+
+/** Fixed 50dp Android row height; its label and value lines are centered vertically. */
+private val PROFILE_BALANCE_ROW_HEIGHT = 50.dp
+
+internal fun profileAttendanceReward(hasSignedInToday: Boolean, gain: Int?): Int? =
+    if (hasSignedInToday) gain?.takeIf { it > 0 } else null
 
 @Composable
 private fun IdentityRow(
@@ -870,7 +963,9 @@ private fun profileSections(
                 ProfileTile(Res.string.profile_tile_followers, PlazaIcons.Group, destinations.followers),
                 if (restoredAndroidControls) {
                     ProfileTile(Res.string.profile_tile_mail_seek, Icons.Default.Email, destinations.mail, hasUnreadMail, Res.string.mail_unread)
-                } else null,
+                } else {
+                    null
+                },
                 if (restoredAndroidControls) ProfileTile(Res.string.imagehost_title, PlazaIcons.Image, destinations.imageHost) else null,
             ),
         ),
@@ -889,23 +984,30 @@ private fun profileSections(
                 if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_account, PlazaIcons.Badge, destinations.accountSettings) else null,
                 if (restoredAndroidControls) {
                     ProfileTile(Res.string.profile_tile_notifications, Icons.Default.Notifications, destinations.notificationSettings)
-                } else null,
+                } else {
+                    null
+                },
                 if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_theme, PlazaIcons.Palette, destinations.themeSettings) else null,
                 if (restoredAndroidControls) ProfileTile(Res.string.profile_tile_about, Icons.Default.Info, destinations.about) else null,
                 ProfileTile(Res.string.profile_tile_about_community, PlazaIcons.Forum, destinations.aboutCommunity),
                 destinations.vpsCalculator?.let { ProfileTile(Res.string.profile_tile_vps_calculator, PlazaIcons.Calculate, it) },
+                destinations.probe?.let { ProfileTile(Res.string.probe_title, PlazaIcons.Dns, it) },
             ),
         ),
-        if (!restoredAndroidControls) ProfileSection(
-            title = Res.string.profile_section_settings,
-            tiles =
-            listOfNotNull(
-                ProfileTile(Res.string.profile_tile_account, PlazaIcons.Badge, destinations.accountSettings),
-                ProfileTile(Res.string.profile_tile_notifications, Icons.Default.Notifications, destinations.notificationSettings),
-                ProfileTile(Res.string.profile_tile_theme, PlazaIcons.Palette, destinations.themeSettings),
-                ProfileTile(Res.string.profile_tile_about, Icons.Default.Info, destinations.about),
-            ),
-        ) else null,
+        if (!restoredAndroidControls) {
+            ProfileSection(
+                title = Res.string.profile_section_settings,
+                tiles =
+                listOfNotNull(
+                    ProfileTile(Res.string.profile_tile_account, PlazaIcons.Badge, destinations.accountSettings),
+                    ProfileTile(Res.string.profile_tile_notifications, Icons.Default.Notifications, destinations.notificationSettings),
+                    ProfileTile(Res.string.profile_tile_theme, PlazaIcons.Palette, destinations.themeSettings),
+                    ProfileTile(Res.string.profile_tile_about, Icons.Default.Info, destinations.about),
+                ),
+            )
+        } else {
+            null
+        },
     )
 
 private const val PROFILE_GRID_COLUMNS = 4
@@ -1113,9 +1215,9 @@ private fun SignedOutProfile(
                 Column(
                     modifier =
                     Modifier
-                    .weight(PROFILE_ACCOUNT_COLUMN_WEIGHT)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
+                        .weight(PROFILE_ACCOUNT_COLUMN_WEIGHT)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (restoredAndroidControls) ProfileSettingsActionRow(hasAppUpdate, destinations.settings)

@@ -69,6 +69,9 @@ internal fun EntryProviderScope<NavKey>.accountEntries(nav: StackEntryScope) = w
             // view exists to carry NodeSeek's cookies and has no business holding these.
             onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
             onOpenImages = { urls, index -> backStack.add(ImageViewerKey(urls = urls, index = index)) },
+            onSignIn = { backStack.add(SignInKey) },
+            onVerify = { url -> backStack.add(WebKey(url, siteTitle, WebViewGoal.CHALLENGE)) },
+            onOpenBrowser = { url -> backStack.add(WebKey(url, siteTitle, WebViewGoal.MANAGE)) },
         )
     }
 

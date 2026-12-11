@@ -15,6 +15,8 @@ import io.github.nodyssey.core.net.DynamicSignTransport
 import io.github.nodyssey.core.net.LiveProxyConfig
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.nodyssey.core.net.SiteTransportLifetime
+import io.github.nodyssey.core.net.WebViewChallengeSolver
+import io.github.nodyssey.core.net.WebViewDohRoute
 import io.github.nodyssey.core.net.dnsOverHttpsResolvers
 import io.github.nodyssey.data.AppCacheStore
 import io.github.nodyssey.data.AssetsRepository
@@ -85,12 +87,15 @@ import io.github.nodyssey.data.composer.ImageUploader
 import io.github.nodyssey.data.composer.PostComposerRepository
 import io.github.nodyssey.data.composer.PostEditor
 import io.github.nodyssey.data.diagnostics.BrowserIdentities
+import io.github.nodyssey.data.diagnostics.ForumResponseDiagnostics
 import io.github.nodyssey.data.diagnostics.NetworkDiagnostics
 import io.github.nodyssey.data.diagnostics.OkHttpNetworkDiagnostics
 import io.github.nodyssey.data.diagnostics.PostResponseDiagnosticStore
 import io.github.nodyssey.data.diagnostics.PostResponseDiagnosticsInterceptor
 import io.github.nodyssey.data.diagnostics.SessionSummary
+import io.github.nodyssey.data.diagnostics.WebViewTraceReader
 import io.github.nodyssey.data.dns.DataStoreDohSettings
+import io.github.nodyssey.data.dns.DataStoreWebAssistSettings
 import io.github.nodyssey.data.dns.DohCapabilities
 import io.github.nodyssey.data.dns.DohConfig
 import io.github.nodyssey.data.dns.DohSettings
@@ -100,6 +105,7 @@ import io.github.nodyssey.data.dns.ProxyAwareDoh
 import io.github.nodyssey.data.imagehost.DataStoreImageHostSettings
 import io.github.nodyssey.data.imagehost.DefaultImageHostRepository
 import io.github.nodyssey.data.imagehost.ImageHostRepository
+import io.github.nodyssey.data.imagehost.createOkHttpNodeImageAuthSession
 import io.github.nodyssey.data.lottery.LotteryRepository
 import io.github.nodyssey.data.lottery.LotteryStore
 import io.github.nodyssey.data.lottery.NetworkLotteryRepository
@@ -112,6 +118,9 @@ import io.github.nodyssey.data.offline.OfflineSettingsStore
 import io.github.nodyssey.data.offline.OkHttpOfflineImageSource
 import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.data.offline.WorkManagerOfflineScheduler
+import io.github.nodyssey.data.probe.DataStoreProbeCredentialStore
+import io.github.nodyssey.data.probe.DefaultProbeRepository
+import io.github.nodyssey.data.probe.ProbeChallengeCookieJar
 import io.github.nodyssey.data.proxy.DataStoreProxySettings
 import io.github.nodyssey.data.proxy.NetworkProxyConnectionTester
 import io.github.nodyssey.data.proxy.ProxyClientKind
@@ -139,20 +148,24 @@ import io.github.nodyssey.platform.AndroidAttendanceCookies
 import io.github.nodyssey.platform.AndroidProxyMonitor
 import io.github.nodyssey.platform.DefaultImagePreparer
 import io.github.nodyssey.platform.KeystoreSecretCipher
+import io.github.nodyssey.platform.addAndroidBrotliSupport
 import io.github.nodyssey.platform.customTabsProvider
 import io.github.nodyssey.platform.defaultBrowser
 import io.github.nodyssey.platform.deviceIdentity
 import io.github.nodyssey.platform.networkSnapshot
 import io.github.nodyssey.platform.webViewProvider
+import io.github.nodyssey.ui.login.WebViewNetworkState
 import io.github.plaza.core.AppClock
 import io.github.plaza.core.AppDispatchers
 import io.github.plaza.core.AppVersion
 import io.github.plaza.core.crash.CrashReportStore
 import io.github.plaza.core.crash.FileCrashReportStore
 import io.github.plaza.core.net.BrowserHeadersInterceptor
+import io.github.plaza.core.net.ChallengeRecoveringTransport
 import io.github.plaza.core.net.CookieScrubbingTransport
 import io.github.plaza.core.net.CrossOriginRefererInterceptor
 import io.github.plaza.core.net.OkHttpTransport
+import io.github.plaza.core.net.REQUEST_ID_HEADER
 import io.github.plaza.core.net.RetryingTransport
 import io.github.plaza.core.net.SessionCookies
 import io.github.plaza.core.net.SiteError
@@ -161,6 +174,7 @@ import io.github.plaza.core.net.SiteHtmlClient
 import io.github.plaza.core.net.UserAgent
 import io.github.plaza.core.net.WebViewCookieJar
 import io.github.plaza.core.net.WebViewCookieStore
+import io.github.plaza.core.net.WebViewRequestRoute
 import io.github.plaza.core.net.deviceAcceptLanguage
 import io.github.plaza.core.net.resolveUserAgent
 import io.github.plaza.core.readAppVersion
@@ -172,18 +186,23 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.Cache
 import okhttp3.ConnectionPool
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
@@ -199,6 +218,8 @@ import java.util.concurrent.TimeUnit
  * common interface to a type that only exists on two of the four targets `:shared` builds for.
  */
 interface AndroidAppContainer : AppContainer {
+    override val supportsProbeChallenge: Boolean get() = true
+
     /** A worker created during a site transition must wait for the replacement graph. */
     val isActive: Boolean get() = true
     suspend fun <T> runSiteWork(block: suspend () -> T): T = block()
@@ -222,6 +243,7 @@ class DefaultAppContainer(
     override val dispatchers: AppDispatchers = AppDispatchers(),
     override val clock: AppClock = AppClock.System,
     private val databases: AndroidSiteDatabases = AndroidSiteDatabases(context),
+    private val webViewNetworkState: (() -> StateFlow<WebViewNetworkState>)? = null,
 ) : AndroidAppContainer {
     private val appContext = context.applicationContext
     val site: Site = ActiveSite.current
@@ -245,6 +267,13 @@ class DefaultAppContainer(
 
     /** Stop the graph without signing out, deleting rows, or closing shared per-site Room handles. */
     suspend fun shutdown() {
+        WebViewRequestRoute.unbind(this)
+        challengeSolver.stop()
+        try {
+            webViewDohRoute.stop()
+        } catch (_: TimeoutCancellationException) {
+            // Best effort during container teardown; do not stall releasing the remaining resources.
+        }
         sessionCookies.flush()
         lifetime.stop()
         val opened = synchronized(clients) { clients.toList() }
@@ -261,7 +290,7 @@ class DefaultAppContainer(
             client.cache?.close()
             lifetime.checkActive()
         }
-        client.newBuilder().addNetworkInterceptor { chain ->
+        client.newBuilder().addAndroidBrotliSupport().addNetworkInterceptor { chain ->
             val epoch = accountRequests.epoch
             val response = chain.proceed(chain.request())
             if (epoch != accountRequests.epoch) {
@@ -287,6 +316,13 @@ class DefaultAppContainer(
     private val cookieStore = WebViewCookieStore()
 
     override val sessionCookies: SessionCookies by lazy { SessionCookies(siteConfig, cookieStore) }
+
+    private val probeChallengeCookieJar by lazy {
+        ProbeChallengeCookieJar(
+            delegate = WebViewCookieJar(cookieStore),
+            isTrustedOrigin = NodeSeekSite::isTrustedWebViewUrl,
+        )
+    }
 
     /**
      * Eager, and the only member of the graph that must be: this is where the WebView provider gets
@@ -440,6 +476,7 @@ class DefaultAppContainer(
                 triesServersInOrder = true,
             ),
             pausedForProxy = dohPolicy.pausedForProxy,
+            webAssist = webAssistSettings,
         )
     }
 
@@ -451,7 +488,7 @@ class DefaultAppContainer(
     }
 
     private val postResponseDiagnostics by lazy {
-        PostResponseDiagnosticsInterceptor(siteConfig, clock, postResponseStore::save)
+        PostResponseDiagnosticsInterceptor(ForumResponseDiagnostics(siteConfig, clock) { kind, record -> postResponseStore.save(record, kind) })
     }
 
     /**
@@ -488,6 +525,7 @@ class DefaultAppContainer(
             },
             dispatchers = dispatchers,
             postResponses = postResponseStore,
+            webViewTrace = webViewNetworkState?.let { WebViewTraceReader(appContext, it) },
         )
     }
 
@@ -520,8 +558,54 @@ class DefaultAppContainer(
             // A *network* interceptor, because it is about a hop the application layer never sees:
             // the `Referer` stamped above must not follow a redirect off the host it was addressed
             // to, or an image host that 302s to a CDN with hotlink protection refuses every image.
+            // Last of the application interceptors, so [postResponseDiagnostics] above it samples the
+            // decoded page: Cloudflare compresses HTML with Brotli for any client that asks.
             .addNetworkInterceptor(CrossOriginRefererInterceptor())
             .build().let(::ownClient)
+    }
+
+    /** 代为加载 and 网页兼容模式 — off until the reader turns them on; see [DataStoreWebAssistSettings]. */
+    private val webAssistSettings by lazy { DataStoreWebAssistSettings(appContext.dnsDataStore) }
+
+    /** 代为加载's unseen web view — stopped before an account change and at shutdown. */
+    private val challengeSolver by lazy { WebViewChallengeSolver(appContext, siteConfig.markers) }
+    private val webRecovery by lazy { webAssistSettings.recovery.stateIn(appScope, SharingStarted.Eagerly, false) }
+    private val webFirst by lazy { webAssistSettings.webFirst.stateIn(appScope, SharingStarted.Eagerly, false) }
+
+    /**
+     * The forum's web views' route onto 加密 DNS and ECH — the visible ones and 代为加载's unseen one; see [WebViewDohRoute]. [okHttpClient]'s
+     * pool, DNS, jar, proxy and headers, without its failure records (a page the reader opened in
+     * the web view is not the app's read that failed) and without following redirects.
+     */
+    private val webViewDohRoute by lazy {
+        val client = okHttpClient.newBuilder()
+            .apply {
+                interceptors().remove(postResponseDiagnostics)
+                networkInterceptors().remove(postResponseDiagnostics.connectionInterceptor)
+            }
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+            .let(::ownClient)
+        // Paused with the account gate: while the session changes hands, site requests abort
+        // instead of being forwarded or handed back to Chromium's own network stack.
+        WebViewDohRoute(
+            client = client,
+            paused = { accountRequests.isPaused },
+            active = { effectiveDohConfig.value.enabled },
+        )
+    }
+
+    init {
+        WebViewRequestRoute.bind(
+            owner = this,
+            prepare = { view -> webViewDohRoute.prepare(view) },
+            open = { view -> webViewDohRoute.open(view) },
+            close = { sessionGeneration -> webViewDohRoute.close(sessionGeneration) },
+        ) { request, fromWorker, sessionGeneration ->
+            webViewDohRoute.intercept(request, fromWorker, sessionGeneration)
+        }
     }
 
     /**
@@ -578,7 +662,21 @@ class DefaultAppContainer(
             lifetime.guard(
                 RetryingTransport(
                     DynamicSignTransport(
-                        CookieScrubbingTransport(OkHttpTransport(okHttpClient), sessionCookies),
+                        CookieScrubbingTransport(
+                            ChallengeRecoveringTransport(
+                                OkHttpTransport(okHttpClient),
+                                challengeSolver,
+                                siteConfig,
+                                clock,
+                                enabled = { webRecovery.value },
+                                webFirst = { webFirst.value },
+                            ) { sent, step ->
+                                val id = sent.headers[REQUEST_ID_HEADER] ?: return@ChallengeRecoveringTransport
+                                ForumResponseDiagnostics(siteConfig, clock) { _, _ -> }.requestKind("GET", sent.url)
+                                    ?.let { postResponseStore.noteRecovery(step.name, id, it) }
+                            },
+                            sessionCookies,
+                        ),
                         userAgent.value,
                     ),
                 ),
@@ -866,13 +964,28 @@ class DefaultAppContainer(
             ).build().let(::ownClient)
     }
 
+    /** cAuth grants access despite being a GET; never follow redirects or auto-retry it. */
+    private val forumAuthorizationHttp by lazy {
+        val forumClient = ownClient(okHttpClient.newBuilder().followRedirects(false).retryOnConnectionFailure(false).build())
+        accountRequests.guard(
+            lifetime.guard(CookieScrubbingTransport(OkHttpTransport(forumClient), sessionCookies)),
+        )
+    }
+
     override val imageHostRepository: ImageHostRepository by lazy {
+        val supportsNodeImageAuth = site == Site.NODESEEK
         DefaultImageHostRepository(
             settings = DataStoreImageHostSettings(appContext.imageHostDataStore, KeystoreSecretCipher()),
             // Not wrapped in `DynamicSignTransport`: that signature is NodeSeek's, and these are six
             // third parties. [transport] is the forum's.
             http = OkHttpTransport(imageHostClient),
             dispatchers = dispatchers,
+            forumAuthorizationHttp = if (supportsNodeImageAuth) forumAuthorizationHttp else null,
+            createNodeImageAuthSession = if (supportsNodeImageAuth) {
+                { createOkHttpNodeImageAuthSession(imageHostClient) }
+            } else {
+                null
+            },
         )
     }
 
@@ -885,11 +998,29 @@ class DefaultAppContainer(
         )
     }
 
+    override val probeRepository by lazy {
+        val client = ownClient(
+            imageHostClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .cookieJar(probeChallengeCookieJar)
+                .build(),
+        )
+        DefaultProbeRepository(
+            dataStore = appContext.serverProbeDataStore,
+            http = lifetime.guard(OkHttpTransport(client)),
+            clock = clock,
+            dispatchers = dispatchers,
+            credentials = DataStoreProbeCredentialStore(appContext.probeCredentialsDataStore, KeystoreSecretCipher()),
+            onChallengeOriginAllowed = probeChallengeCookieJar::allowOrigin,
+        )
+    }
+
     override val mailRepository: MailRepository by lazy {
         // A 307/308 must never forward the provider's signed payload to another origin.
         val apiClient = ownClient(imageHostClient.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build())
         val mailClient = ownClient(apiClient.newBuilder().cookieJar(SeekMailCookieJar(cookieStore)).build())
-        val forumClient = ownClient(okHttpClient.newBuilder().followRedirects(false).retryOnConnectionFailure(false).build())
         DefaultMailRepository(
             credentials = DataStoreMailCredentialStore(appContext.mailDataStore, KeystoreSecretCipher()),
             clock = clock,
@@ -897,10 +1028,7 @@ class DefaultAppContainer(
             dispatchers = dispatchers,
             sessionCookies = cookieStore,
             sessionHttp = OkHttpTransport(mailClient),
-            // cAuth grants access despite being a GET; do not put RetryingTransport around it.
-            authorizationHttp = accountRequests.guard(
-                lifetime.guard(CookieScrubbingTransport(OkHttpTransport(forumClient), sessionCookies)),
-            ),
+            authorizationHttp = forumAuthorizationHttp,
         )
     }
 
@@ -948,11 +1076,16 @@ class DefaultAppContainer(
             ),
             currentProfile = { profileRepository.profile(refresh = it) },
             stopPlatformRequests = {
+                challengeSolver.stop()
+                webViewDohRoute.invalidate()
                 val opened = synchronized(clients) { clients.toList() }
                 opened.forEach { it.dispatcher.cancelAll() }
                 withTimeout(10_000) {
                     while (opened.any { it.dispatcher.runningCallsCount() > 0 }) delay(20)
                 }
+                // After the calls are cancelled: a call's end is not its intercept's, which still
+                // has the answer's cookies to hand over — see [WebViewDohRoute.stop].
+                webViewDohRoute.stop()
                 NotificationManagerCompat.from(appContext).cancelAll()
             },
             scope = CoroutineScope(appScope.coroutineContext + dispatchers.main),

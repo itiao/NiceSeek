@@ -61,6 +61,7 @@ class MessageRepositoryTest {
             assertEquals("系统通知", conversations.first().userName)
             assertTrue(conversations.first().isSystem)
             assertEquals(listOf(5230L, 16874L, 51822L), conversations.map(MessageConversation::uid).sorted())
+            assertEquals(7196941L, conversations.single { it.uid == 5230L }.latestMessageId)
         }
 
     /**

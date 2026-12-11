@@ -38,6 +38,8 @@ class NativeSheetLocalsTest {
             // Android-only restoration flags; the iOS shell uses its own navigation and detail controls.
             "LocalRestoredAndroidControls" to "Android-only restored detail controls",
             "LocalFiveItemBottomNavigation" to "Android-only restored bottom navigation",
+            // The CFSM verification widget is an Android WebView; iOS is out of this Android-only change.
+            "LocalTurnstileOrigin" to "origin bound to the Android-only CFSM Turnstile WebView",
         )
 
     private val designsysNotForwarded =

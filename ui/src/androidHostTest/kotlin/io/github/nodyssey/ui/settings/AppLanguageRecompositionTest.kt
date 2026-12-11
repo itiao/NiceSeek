@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -41,22 +42,31 @@ class AppLanguageRecompositionTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `changing the language reresolves strings with nothing recreated`() {
+    fun `switching between simplified and system updates the locale without recreation`() {
         composeRule.setContent {
             var language by remember { mutableStateOf(AppLanguage.SIMPLIFIED_CHINESE) }
             Column {
                 ProvideAppLanguage(language) {
-                    Text(stringResource(Res.string.settings_language))
+                    val locale = LocalConfiguration.current.locales[0].toLanguageTag()
+                    Text("$locale:${stringResource(Res.string.settings_language)}")
                 }
-                Text(SWITCH, Modifier.clickable { language = AppLanguage.ENGLISH })
+                Text(
+                    SWITCH,
+                    Modifier.clickable {
+                        language = if (language == AppLanguage.SIMPLIFIED_CHINESE) {
+                            AppLanguage.SYSTEM
+                        } else {
+                            AppLanguage.SIMPLIFIED_CHINESE
+                        }
+                    },
+                )
             }
         }
-
-        composeRule.onNodeWithText("语言").assertIsDisplayed()
+        composeRule.onNodeWithText("zh-CN:语言").assertIsDisplayed()
         composeRule.onNodeWithText(SWITCH).performClick()
-        composeRule.onNodeWithText("Language").assertIsDisplayed()
+        val systemLocale = AndroidAppLanguage.localesFor(AppLanguage.SYSTEM)[0].toLanguageTag()
+        composeRule.onNodeWithText("$systemLocale:语言").assertIsDisplayed()
     }
-
     /**
      * The cold-start frames, where the settings store has not answered yet and the language on
      * screen is whatever `attachBaseContext` already applied. Null must change nothing: not the
@@ -73,7 +83,7 @@ class AppLanguageRecompositionTest {
             }
         }
 
-        composeRule.onNodeWithText("Language").assertIsDisplayed()
+        composeRule.onNodeWithText("语言").assertIsDisplayed()
         assertEquals(stored, LocaleList.getDefault())
     }
 

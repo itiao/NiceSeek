@@ -308,6 +308,7 @@ class DohSettingsViewModelTest {
 
     @Test
     fun `proxy suspension blocks the DNS probe and preserves the user's enabled preference`() = runTest(dispatcher) {
+        settings.saved.value = DohConfig(enabled = true)
         val paused = MutableStateFlow(true)
         val viewModel = DohSettingsViewModel(
             settings,

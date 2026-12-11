@@ -86,6 +86,7 @@ import io.github.plaza.designsys.image.diagnoseImageFailure
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 
@@ -100,7 +101,9 @@ fun ImageViewerScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenBrowser: (String) -> Unit = {},
-    saveOutcome: SaveOutcome? = null,
+    savingUrls: Set<String> = emptySet(),
+    saveEvents: List<ImageSaveEvent> = emptyList(),
+    onSaveEventShown: (Long) -> Unit = {},
     onSave: (String) -> Unit = {},
 ) {
     if (urls.isEmpty()) {
@@ -113,14 +116,20 @@ fun ImageViewerScreen(
     var canDismissByDrag by remember(pagerState.currentPage) { mutableStateOf(true) }
     var canPage by remember(pagerState.currentPage) { mutableStateOf(true) }
 
+    val pendingSaveEvent = saveEvents.firstOrNull()
     val notice =
-        when (saveOutcome) {
+        when (pendingSaveEvent?.outcome) {
             null -> null
             SaveOutcome.SAVED -> stringResource(Res.string.viewer_saved)
             SaveOutcome.UNSUPPORTED_OS -> stringResource(Res.string.viewer_save_unsupported)
             SaveOutcome.PERMISSION_DENIED -> stringResource(Res.string.viewer_save_no_permission)
             SaveOutcome.FAILED -> stringResource(Res.string.viewer_save_failed)
         }
+    LaunchedEffect(pendingSaveEvent?.id) {
+        val event = pendingSaveEvent ?: return@LaunchedEffect
+        delay(SAVE_NOTICE_DURATION_MILLIS)
+        onSaveEventShown(event.id)
+    }
 
     Column(
         modifier = modifier
@@ -132,6 +141,7 @@ fun ImageViewerScreen(
             page = pagerState.currentPage + 1,
             total = urls.size,
             onClose = onClose,
+            saving = urls[pagerState.currentPage] in savingUrls,
             onSave = { onSave(urls[pagerState.currentPage]) },
             onShare = { shareText(urls[pagerState.currentPage], null) },
             onOpenBrowser = { onOpenBrowser(urls[pagerState.currentPage]) },
@@ -180,6 +190,7 @@ private fun ViewerTopBar(
     page: Int,
     total: Int,
     onClose: () -> Unit,
+    saving: Boolean,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -208,8 +219,12 @@ private fun ViewerTopBar(
             color = VIEWER_CONTENT,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onSave) {
-            PlazaIcon(PlazaIcons.Download, contentDescription = stringResource(Res.string.viewer_save), tint = VIEWER_CONTENT)
+        IconButton(onClick = onSave, enabled = !saving) {
+            PlazaIcon(
+                PlazaIcons.Download,
+                contentDescription = stringResource(Res.string.viewer_save),
+                tint = if (saving) VIEWER_INACTIVE_DOT else VIEWER_CONTENT,
+            )
         }
         IconButton(onClick = onShare) {
             PlazaIcon(Icons.Default.Share, contentDescription = stringResource(Res.string.action_share), tint = VIEWER_CONTENT)
@@ -403,6 +418,8 @@ private fun ImageFailure(
  * Fixed colours rather than theme roles: this screen is the same near-black in light and dark mode,
  * because it is a lightbox — the image is the content and everything else steps out of its way.
  */
+private const val SAVE_NOTICE_DURATION_MILLIS = 1_800L
+
 private val VIEWER_BACKGROUND = Color(0xFF0E0E11)
 private val VIEWER_CONTENT = Color(0xFFE9E9EE)
 private val VIEWER_SECONDARY_CONTENT = Color(0xFFC9C9D2)

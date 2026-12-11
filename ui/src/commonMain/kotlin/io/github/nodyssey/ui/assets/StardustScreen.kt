@@ -153,7 +153,7 @@ fun StardustRoute(
                 duration =
                 (message as? StardustMessage.Failed)
                     ?.error
-                    ?.let { snackbarDuration(it) } ?: SnackbarDuration.Short,
+                    ?.let { snackbarDuration(it, hasAction = recovery != null) } ?: SnackbarDuration.Short,
             )
         viewModel.consumeMessage()
         if (result == SnackbarResult.ActionPerformed) recovery?.onClick?.invoke()

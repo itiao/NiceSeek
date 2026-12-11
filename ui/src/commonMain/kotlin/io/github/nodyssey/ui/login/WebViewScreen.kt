@@ -7,6 +7,7 @@ import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.session.SessionRepository
 import io.github.nodyssey.data.session.SessionState
 import io.github.plaza.core.net.UserAgent
+import io.github.plaza.core.net.WebUrl
 
 /** Why the WebView was opened, which is also the condition for closing it again. */
 enum class WebViewGoal {
@@ -25,6 +26,8 @@ enum class WebViewGoal {
 
     /** Close once Cloudflare has issued a clearance cookie. */
     CHALLENGE,
+    /** A user-visible, same-origin browser session for a third-party probe panel challenge. */
+    PROBE_CHALLENGE,
 
     /**
      * Stays open until the user leaves it.
@@ -113,6 +116,7 @@ internal fun webViewPolicy(
     session: SessionRepository,
     baseline: SessionState,
     isBound: (suspend () -> Boolean)?,
+    challengeUrl: String? = null,
 ): WebViewPolicy =
     WebViewPolicy(
         // `peek` rather than `sync`: this runs twice a second, and it must observe without announcing.
@@ -131,6 +135,8 @@ internal fun webViewPolicy(
                     state.hasClearance && state.fingerprint != baseline.fingerprint
                 }
             }
+
+            WebViewGoal.PROBE_CHALLENGE -> null
 
             WebViewGoal.MANAGE -> null
 
@@ -156,6 +162,12 @@ internal fun webViewPolicy(
             // it (`Site.signInProviderHosts`). Nothing about Telegram applies.
             WebViewGoal.SIGN_IN, WebViewGoal.ONE_TAP_SIGN_IN, WebViewGoal.CHALLENGE ->
                 NodeSeekSite::isTrustedWebViewUrl
+            WebViewGoal.PROBE_CHALLENGE -> {
+                { target ->
+                    val origin = challengeUrl?.let(::probeChallengeOrigin)
+                    origin != null && isProbeChallengeNavigationAllowed(origin, target)
+                }
+            }
         },
         // 管理 pages only. Now that every nodeseek.com link opens here rather than in a Custom Tab, a
         // page this view renders badly — or that the user would rather read with their browser's own
@@ -167,6 +179,24 @@ internal fun webViewPolicy(
         onPageReadyScript =
         if (goal == WebViewGoal.ONE_TAP_SIGN_IN) ActiveSite.current.oneTapSignIn?.triggerScript else null,
     )
+
+/** Canonical HTTPS origin for a user-entered probe challenge URL; forum origins are never eligible. */
+internal fun probeChallengeOrigin(url: String): String? {
+    val parsed = WebUrl.parse(url) ?: return null
+    val host = parsed.host?.lowercase() ?: return null
+    if (parsed.scheme != "https" || parsed.userInfo != null || parsed.port !in -1..65535 || parsed.port == 0) return null
+    if (NodeSeekSite.isTrustedWebViewUrl(url)) return null
+    return "https://$host" + if (parsed.port != -1 && parsed.port != 443) ":${parsed.port}" else ""
+}
+
+/** Top-level challenge navigation stays on the selected panel origin or Cloudflare's challenge host. */
+internal fun isProbeChallengeNavigationAllowed(origin: String, target: String): Boolean {
+    val parsed = WebUrl.parse(target) ?: return false
+    if (parsed.scheme != "https" || parsed.userInfo != null) return false
+    val host = parsed.host?.lowercase() ?: return false
+    val targetOrigin = "https://$host" + if (parsed.port != -1 && parsed.port != 443) ":${parsed.port}" else ""
+    return targetOrigin == origin || (host == "challenges.cloudflare.com" && parsed.port in -1..443)
+}
 
 /** Fast enough that the return feels immediate, slow enough to be free at 60fps. */
 internal const val GOAL_POLL_MILLIS = 500L

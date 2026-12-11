@@ -208,7 +208,12 @@ class PostResponseDiagnosticsTest {
     }
 
     private fun observer(origin: String, save: (PostResponseDiagnostic) -> Unit) =
-        PostResponseDiagnosticsInterceptor(NodeSeekSite.CONFIG.copy(baseUrl = origin, sessionUrls = listOf(origin)), AppClock { 1_000L }, save)
+        PostResponseDiagnosticsInterceptor(
+            ForumResponseDiagnostics(
+                NodeSeekSite.CONFIG.copy(baseUrl = origin, sessionUrls = listOf(origin)),
+                AppClock { 1_000L },
+            ) { _, record -> save(record) },
+        )
 
     private fun client(observer: PostResponseDiagnosticsInterceptor) = OkHttpClient.Builder()
         .addInterceptor(observer)

@@ -54,4 +54,50 @@ class CommunityToolsScreenTest {
         rows[2].assertTextContains(about)
         assertEquals(1, opened)
     }
+
+    @Test
+    fun `probe row appears and invokes callback when supplied`() {
+        var opened = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CommunityToolsScreen(
+                    onBack = {},
+                    onAward = {},
+                    onProviders = {},
+                    onFriends = {},
+                    onLucky = {},
+                    onInvite = {},
+                    onRuling = {},
+                    onReportCompare = {},
+                    onAboutCommunity = {},
+                    onProbe = { opened++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("服务器探针").assertExists().performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun `probe row is absent when callback is null`() {
+        composeRule.setContent {
+            PlazaTheme {
+                CommunityToolsScreen(
+                    onBack = {},
+                    onAward = {},
+                    onProviders = {},
+                    onFriends = {},
+                    onLucky = {},
+                    onInvite = {},
+                    onRuling = {},
+                    onReportCompare = {},
+                    onAboutCommunity = {},
+                    onProbe = null,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("服务器探针").assertDoesNotExist()
+    }
 }

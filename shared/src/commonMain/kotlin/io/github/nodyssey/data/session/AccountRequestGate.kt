@@ -23,7 +23,12 @@ import kotlin.coroutines.CoroutineContext
 class AccountRequestGate {
     private val lock = Mutex()
     private val running = mutableSetOf<Job>()
+
+    @Volatile
     private var paused = false
+
+    /** Read without the lock by what cannot suspend — a WebView's request thread. */
+    val isPaused: Boolean get() = paused
     private val revision = MutableStateFlow(0L)
     val epoch: Long get() = revision.value
     internal val epochs = revision.asStateFlow()

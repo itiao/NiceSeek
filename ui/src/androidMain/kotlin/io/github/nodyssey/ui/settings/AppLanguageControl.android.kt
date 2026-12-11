@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import io.github.nodyssey.data.settings.AppLanguage
-import io.github.nodyssey.data.settings.isTraditionalChineseTag
 
 @Composable
 actual fun ApplyAppLanguage(language: AppLanguage?) {
@@ -35,16 +34,15 @@ actual fun ApplyAppLanguage(language: AppLanguage?) {
  * the gap — `AppCompatDelegate.setApplicationLocales` — only applies below 33 through
  * `AppCompatActivity`, which this app does not have and cannot cheaply acquire: it is a
  * `ComponentActivity` under a Material 3 theme, and `AppCompatActivity` requires a `Theme.AppCompat`
- * to inflate at all. The second is [AppLanguage.SYSTEM]: the system's own list has to be *narrowed*
- * to the three bundles this app ships — a `zh-Hant-HK` device has to be read as `zh-TW`, see
- * [isTraditionalChineseTag] — and re-derived at every launch so that changing the device's language
- * still reaches the app, which an override persisted by the system would defeat.
+ * to inflate at all. This build ships only the unqualified Simplified Chinese resources, so
+ * [AppLanguage.SYSTEM] deliberately keeps the device locale unchanged; resource lookup falls back to
+ * that default bundle while WebView, number formatting, and `Accept-Language` retain the device's
+ * actual locale.
  *
- * Replace all of it with `LocaleManager` on the day `minSdk` reaches 33 *and* Compose Resources can
- * name one bundle from several locale qualifiers, which is what would let `SYSTEM` mean the empty
- * locale list the platform expects. Note that it would buy nothing on screen even then: the
- * platform applies a per-app language by handing the activity a configuration change, and Compose
- * Resources reads neither the configuration nor the `Context` — see `ProvideAppLanguage`.
+ * `LocaleManager` can be reconsidered after the minSdk reaches 33 and the AppCompat constraint no
+ * longer applies. It would buy nothing on screen even then: the platform applies a per-app language
+ * by handing the activity a configuration change, and Compose Resources reads neither the
+ * configuration nor the `Context` — see `ProvideAppLanguage`.
  */
 object AndroidAppLanguage {
     /**
@@ -55,12 +53,10 @@ object AndroidAppLanguage {
      * kept where a synchronous read can get at it. DataStore stays the source of truth; this is a
      * cache of one field, written only after that field has changed.
      *
-     * The *choice* and not the tag it resolves to, because [AppLanguage.SYSTEM] resolves to a
-     * different tag on a Traditional device than on any other, and the device can change underneath
-     * a mirror that was written months ago. Only a composition ever writes here, and a process woken
-     * by WorkManager alone never has one — so a stored `zh-TW` would keep posting Traditional
-     * notifications to a reader who had since moved their device to English. Storing the choice
-     * moves that derivation into [wrap], which runs at every process start.
+     * The *choice* rather than a derived device locale. [AppLanguage.SYSTEM] must follow the current
+     * system configuration, including for a process started only by WorkManager; retaining a locale
+     * derived at an earlier launch would make background resources stale after the device language
+     * changes. [wrap] therefore installs only explicit app-language overrides.
      */
     private const val PREFERENCES = "app_language"
     private const val KEY_LANGUAGE = "language"
@@ -87,9 +83,9 @@ object AndroidAppLanguage {
      * `res/values-…` are read through — the notification channel names and bodies, which is all
      * that is left there, and which a process woken by WorkManager alone still has to get right.
      *
-     * The tag is derived here rather than read off the mirror, so that a [AppLanguage.SYSTEM] whose
-     * answer depends on the device — the Traditional narrowing — is re-derived at every process
-     * start, including one that only ever runs a worker.
+     * Only an explicit app-language choice produces a tag here. [AppLanguage.SYSTEM] returns no
+     * override and leaves the platform configuration intact, so a worker started after a device
+     * language change reads the current system locale.
      */
     fun wrap(base: Context): Context {
         val tag = desiredTag(storedLanguage(preferences(base))) ?: return base
@@ -101,20 +97,13 @@ object AndroidAppLanguage {
     }
 
     /**
-     * Which of the three shipped bundles [language] asks for, or null for "leave the device alone".
+     * An explicit app-language override, or null to follow the device.
      *
-     * Null is the answer for [AppLanguage.SYSTEM] on every device except one reading Traditional
-     * Chinese, which is the single case the resource qualifiers cannot resolve on their own — see
-     * [isTraditionalChineseTag]. Not overriding is worth the special case: it leaves
-     * `Accept-Language`, the number formats and the web view exactly as the device set them.
+     * [AppLanguage.SYSTEM] always leaves the system locale intact. This app ships only its
+     * unqualified Simplified Chinese resource bundle, which is the fallback for Traditional system
+     * locales too; rewriting `zh-Hant-HK` to `zh-TW` would only change process/WebView locale data.
      */
-    private fun desiredTag(language: AppLanguage): String? {
-        language.tag?.let { return it }
-        val primary = systemLocales().takeIf { !it.isEmpty }?.get(0) ?: return null
-        return AppLanguage.TRADITIONAL_CHINESE.tag.takeIf {
-            isTraditionalChineseTag(primary.toLanguageTag())
-        }
-    }
+    internal fun desiredTag(language: AppLanguage): String? = language.tag
 
     /** The locale list [language] means on this device, for a composition to read a bundle by. */
     internal fun localesFor(language: AppLanguage): LocaleList =

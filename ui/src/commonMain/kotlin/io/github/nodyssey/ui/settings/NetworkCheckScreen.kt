@@ -32,6 +32,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.nodyssey.data.diagnostics.AppIdentity
 import io.github.nodyssey.data.diagnostics.DeviceIdentity
+import io.github.nodyssey.data.diagnostics.EgressComparison
+import io.github.nodyssey.data.diagnostics.EgressFailure
+import io.github.nodyssey.data.diagnostics.EgressSide
+import io.github.nodyssey.data.diagnostics.IpFamily
 import io.github.nodyssey.data.diagnostics.NetworkEnvironment
 import io.github.nodyssey.data.diagnostics.NetworkTransport
 import io.github.nodyssey.data.diagnostics.PostResponseDiagnostic
@@ -48,6 +52,9 @@ import io.github.nodyssey.data.diagnostics.formatRate
 import io.github.nodyssey.data.proxy.ProxyConnectionFailure
 import io.github.nodyssey.data.proxy.ProxyType
 import io.github.nodyssey.ui.common.MediumButton
+import io.github.nodyssey.ui.login.WebViewInspection
+import io.github.nodyssey.ui.login.WebViewInspectionTool
+import io.github.nodyssey.ui.login.webViewInspectionTool
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.network_check_app_none
 import io.github.nodyssey.ui.resources.network_check_app_version
@@ -72,6 +79,17 @@ import io.github.nodyssey.ui.resources.network_check_ech_invalid
 import io.github.nodyssey.ui.resources.network_check_ech_policy
 import io.github.nodyssey.ui.resources.network_check_ech_unchecked
 import io.github.nodyssey.ui.resources.network_check_ech_valid
+import io.github.nodyssey.ui.resources.network_check_egress_different
+import io.github.nodyssey.ui.resources.network_check_egress_failed
+import io.github.nodyssey.ui.resources.network_check_egress_failure_network
+import io.github.nodyssey.ui.resources.network_check_egress_failure_timeout
+import io.github.nodyssey.ui.resources.network_check_egress_failure_unavailable
+import io.github.nodyssey.ui.resources.network_check_egress_failure_unreadable
+import io.github.nodyssey.ui.resources.network_check_egress_incomparable
+import io.github.nodyssey.ui.resources.network_check_egress_native
+import io.github.nodyssey.ui.resources.network_check_egress_same
+import io.github.nodyssey.ui.resources.network_check_egress_same_address
+import io.github.nodyssey.ui.resources.network_check_egress_webview
 import io.github.nodyssey.ui.resources.network_check_failed
 import io.github.nodyssey.ui.resources.network_check_failure_codes
 import io.github.nodyssey.ui.resources.network_check_first_byte
@@ -106,6 +124,8 @@ import io.github.nodyssey.ui.resources.network_check_rate_immeasurable
 import io.github.nodyssey.ui.resources.network_check_rerun
 import io.github.nodyssey.ui.resources.network_check_reused
 import io.github.nodyssey.ui.resources.network_check_running
+import io.github.nodyssey.ui.resources.network_check_search_failure_title
+import io.github.nodyssey.ui.resources.network_check_section_egress
 import io.github.nodyssey.ui.resources.network_check_section_environment
 import io.github.nodyssey.ui.resources.network_check_section_forum
 import io.github.nodyssey.ui.resources.network_check_section_updates
@@ -132,7 +152,11 @@ import io.github.nodyssey.ui.resources.network_check_transport_wifi
 import io.github.nodyssey.ui.resources.network_check_vpn
 import io.github.nodyssey.ui.resources.network_check_vpn_off
 import io.github.nodyssey.ui.resources.network_check_vpn_on
+import io.github.nodyssey.ui.resources.network_check_vpn_unknown
 import io.github.nodyssey.ui.resources.network_check_web_view
+import io.github.nodyssey.ui.resources.network_check_webview_inspect_subtitle_chrome
+import io.github.nodyssey.ui.resources.network_check_webview_inspect_subtitle_safari
+import io.github.nodyssey.ui.resources.network_check_webview_inspect_title
 import io.github.nodyssey.ui.resources.network_check_yes
 import io.github.nodyssey.ui.resources.proxy_test_failure_connection
 import io.github.nodyssey.ui.resources.proxy_test_failure_dns
@@ -144,6 +168,7 @@ import io.github.nodyssey.ui.resources.proxy_type_http
 import io.github.nodyssey.ui.resources.proxy_type_socks
 import io.github.plaza.designsys.component.AdaptiveTopBar
 import io.github.plaza.designsys.component.GlassAction
+import io.github.plaza.designsys.component.GroupedRow
 import io.github.plaza.designsys.component.IconBadge
 import io.github.plaza.designsys.component.LayerCard
 import io.github.plaza.designsys.component.LayerDivider
@@ -172,7 +197,7 @@ fun NetworkCheckRoute(
         state = state,
         onBack = onBack,
         onRerun = viewModel::run,
-        onClearPostFailure = viewModel::clearPostFailure,
+        onClearFailures = viewModel::clearFailures,
         modifier = modifier,
     )
 }
@@ -195,7 +220,7 @@ fun NetworkCheckScreen(
     onBack: () -> Unit,
     onRerun: () -> Unit,
     modifier: Modifier = Modifier,
-    onClearPostFailure: () -> Unit = {},
+    onClearFailures: () -> Unit = {},
 ) {
     val appBarState = rememberOneHandAppBarState()
     val sections = checkSections(state)
@@ -246,6 +271,27 @@ fun NetworkCheckScreen(
                 }
             }
 
+            if (webViewInspectionTool != WebViewInspectionTool.NONE) {
+                val inspectionEnabled by WebViewInspection.enabled.collectAsStateWithLifecycle()
+                SectionLabel(stringResource(Res.string.network_check_webview_inspect_title))
+                SettingsGroup {
+                    GroupedRow(
+                        title = stringResource(Res.string.network_check_webview_inspect_title),
+                        subtitle = stringResource(
+                            if (webViewInspectionTool == WebViewInspectionTool.CHROME) {
+                                Res.string.network_check_webview_inspect_subtitle_chrome
+                            } else {
+                                Res.string.network_check_webview_inspect_subtitle_safari
+                            },
+                        ),
+                        first = true,
+                        last = true,
+                        checked = inspectionEnabled,
+                        onCheckedChange = WebViewInspection::setEnabled,
+                        showChevron = false,
+                    )
+                }
+            }
             MediumButton(
                 onClick = onRerun,
                 enabled = !state.running,
@@ -255,8 +301,8 @@ fun NetworkCheckScreen(
                 Text(stringResource(if (state.running) Res.string.network_check_running else Res.string.network_check_rerun))
             }
 
-            if (state.postFailure != null) {
-                TextButton(onClick = onClearPostFailure, enabled = !state.running, modifier = Modifier.fillMaxWidth()) {
+            if (state.postFailure != null || state.searchFailure != null) {
+                TextButton(onClick = onClearFailures, enabled = !state.running, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(Res.string.network_check_post_failure_clear))
                 }
             }
@@ -405,15 +451,67 @@ private fun List<CheckSection>.asShareText(): String =
 private fun checkSections(state: NetworkCheckUiState): List<CheckSection> =
     buildList {
         state.environment?.let { add(environmentSection(it)) }
-        add(postFailureSection(state.postFailure))
+        add(failureSection(stringResource(Res.string.network_check_post_failure_title), state.postFailure))
+        add(failureSection(stringResource(Res.string.network_check_search_failure_title), state.searchFailure))
         add(probeSection(stringResource(Res.string.network_check_section_forum), state.forum))
         add(probeSection(stringResource(Res.string.network_check_section_updates), state.updates))
+        state.egress?.let { add(egressSection(it)) }
+    }
+
+/** The IP address is intentionally absent; the comparison retains only validated edge metadata. */
+@Composable
+private fun egressSection(comparison: EgressComparison): CheckSection =
+    CheckSection(
+        title = stringResource(Res.string.network_check_section_egress),
+        lines = listOf(
+            CheckLine(stringResource(Res.string.network_check_egress_native), egressSideText(comparison.native)),
+            CheckLine(stringResource(Res.string.network_check_egress_webview), egressSideText(comparison.webView)),
+            CheckLine(
+                stringResource(Res.string.network_check_egress_same_address),
+                stringResource(
+                    when (comparison.sameAddress) {
+                        true -> Res.string.network_check_egress_same
+                        false -> Res.string.network_check_egress_different
+                        null -> Res.string.network_check_egress_incomparable
+                    },
+                ),
+                alert = comparison.sameAddress == false,
+            ),
+        ),
+    )
+
+@Composable
+private fun egressSideText(side: EgressSide): String =
+    when (side) {
+        is EgressSide.Answered ->
+            listOfNotNull(
+                when (side.trace.ipFamily) {
+                    IpFamily.V4 -> "IPv4"
+                    IpFamily.V6 -> "IPv6"
+                    null -> null
+                },
+                side.trace.colo,
+                side.trace.country,
+                side.trace.httpVersion,
+                side.trace.tlsVersion,
+            ).joinToString(" · ").ifEmpty { "—" }
+
+        is EgressSide.Failed -> {
+            val reason = when (side.failure) {
+                EgressFailure.TIMEOUT -> stringResource(Res.string.network_check_egress_failure_timeout)
+                EgressFailure.HTTP -> "HTTP ${side.statusCode ?: "—"}"
+                EgressFailure.NETWORK -> stringResource(Res.string.network_check_egress_failure_network)
+                EgressFailure.UNREADABLE -> stringResource(Res.string.network_check_egress_failure_unreadable)
+                EgressFailure.UNAVAILABLE -> stringResource(Res.string.network_check_egress_failure_unavailable)
+            }
+            stringResource(Res.string.network_check_egress_failed, reason)
+        }
     }
 
 @Composable
-private fun postFailureSection(record: PostResponseDiagnostic?): CheckSection =
+private fun failureSection(title: String, record: PostResponseDiagnostic?): CheckSection =
     CheckSection(
-        title = stringResource(Res.string.network_check_post_failure_title),
+        title = title,
         lines = if (record == null) {
             listOf(CheckLine(stringResource(Res.string.network_check_status), stringResource(Res.string.network_check_post_failure_none)))
         } else {
@@ -483,18 +581,18 @@ private fun environmentSection(environment: NetworkEnvironment): CheckSection {
             CheckLine(
                 label = stringResource(Res.string.network_check_vpn),
                 value = stringResource(
-                    if (environment.vpnActive) {
-                        Res.string.network_check_vpn_on
-                    } else {
-                        Res.string.network_check_vpn_off
+                    when (environment.vpnActive) {
+                        true -> Res.string.network_check_vpn_on
+                        false -> Res.string.network_check_vpn_off
+                        null -> Res.string.network_check_vpn_unknown
                     },
                 ),
-                alert = environment.vpnActive,
+                alert = environment.vpnActive == true,
             ),
             CheckLine(
                 label = stringResource(Res.string.network_check_metered),
-                value = yesNo(environment.metered),
-                alert = environment.metered,
+                value = environment.metered?.let { yesNo(it) } ?: "—",
+                alert = environment.metered == true,
             ),
             CheckLine(
                 label = stringResource(Res.string.network_check_proxy),
@@ -641,7 +739,7 @@ private fun timingLines(result: ProbeResult.Answered): List<CheckLine> {
         CheckLine(stringResource(Res.string.network_check_dns), timing.dnsMillis.spanText(reused)),
         CheckLine(stringResource(Res.string.network_check_connect), timing.connectMillis.spanText(reused)),
         CheckLine(stringResource(Res.string.network_check_tls), timing.tlsMillis.spanText(reused)),
-        CheckLine(stringResource(Res.string.network_check_first_byte), formatMillis(timing.firstByteMillis)),
+        CheckLine(stringResource(Res.string.network_check_first_byte), timing.firstByteMillis?.let(::formatMillis) ?: "—"),
         CheckLine(
             label = stringResource(Res.string.network_check_download),
             // Size and elapsed both, never the rate alone: a rate computed off a small body is
@@ -649,7 +747,7 @@ private fun timingLines(result: ProbeResult.Answered): List<CheckLine> {
             value = stringResource(
                 Res.string.network_check_download_value,
                 formatBytes(timing.bytes),
-                formatMillis(timing.totalMillis - timing.firstByteMillis),
+                timing.firstByteMillis?.let { formatMillis((timing.totalMillis - it).coerceAtLeast(0L)) } ?: "—",
             ),
         ),
         CheckLine(

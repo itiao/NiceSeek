@@ -1,6 +1,7 @@
 package io.github.nodyssey.data
 
 import io.github.nodyssey.core.net.JsonApi
+import io.github.nodyssey.data.local.CollectedPostMetaEntity
 import io.github.nodyssey.data.local.NodeSeekDatabase
 import io.github.nodyssey.data.local.toEntity
 import io.github.plaza.core.net.SiteException
@@ -277,6 +278,56 @@ class PostCollectionTest {
 
             assertEquals(listOf(2L), store.observeCollection().first().map { it.postId })
             assertEquals("一", store.observe().first()[1L]?.title)
+        }
+
+    /**
+     * Exercises the page merge itself against Room, including a page that lands over cached rows.
+     * The previously unseen tail must move intact until an end-of-list response rules it out.
+     */
+    @Test
+    fun `Room page offsets shift overlaps and keep the unseen tail until end reached`() =
+        runTest {
+            val dao = database.collectedPostMetaDao()
+            val now = clock.nowMillis
+            dao.replaceCollection(
+                listOf(
+                    CollectedPostMetaEntity(postId = 8, title = "eight", updatedAtMillis = now),
+                    CollectedPostMetaEntity(postId = 2, title = "old title", authorName = "known author", updatedAtMillis = now),
+                    CollectedPostMetaEntity(postId = 9, title = "nine", updatedAtMillis = now),
+                    CollectedPostMetaEntity(postId = 6, title = "six", updatedAtMillis = now),
+                ),
+                nowMillis = now,
+            )
+
+            dao.rememberCollectionPage(
+                listOf(
+                    CollectedPostMetaEntity(postId = 2, title = "new title", updatedAtMillis = now + 1),
+                    CollectedPostMetaEntity(postId = 1, title = "one", updatedAtMillis = now + 1),
+                ),
+                offset = 0,
+                endReached = false,
+                nowMillis = now + 1,
+            )
+            var rows = dao.observeCollection().first()
+            assertEquals(listOf(2L, 1L, 8L, 9L, 6L), rows.map { it.postId })
+            assertEquals("new title", rows.first().title)
+            assertEquals("known author", rows.first().authorName)
+
+            // The page at offset 2 overlaps the cached item at order 4; shift the untouched tail.
+            dao.rememberCollectionPage(
+                listOf(CollectedPostMetaEntity(postId = 6, updatedAtMillis = now + 2)),
+                offset = 2,
+                endReached = false,
+                nowMillis = now + 2,
+            )
+            rows = dao.observeCollection().first()
+            assertEquals(listOf(2L, 1L, 6L, 8L, 9L), rows.map { it.postId })
+
+            // Only the confirmed end lets Room unlist the rows beyond the fetched prefix.
+            dao.rememberCollectionPage(emptyList(), offset = 3, endReached = true, nowMillis = now + 3)
+            rows = dao.observeCollection().first()
+            assertEquals(listOf(2L, 1L, 6L), rows.map { it.postId })
+            assertEquals("nine", dao.observeAll().first().first { it.postId == 9L }.title)
         }
 
     @Test

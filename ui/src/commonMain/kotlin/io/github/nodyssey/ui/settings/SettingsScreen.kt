@@ -23,6 +23,7 @@ import io.github.nodyssey.data.dns.DohServer
 import io.github.nodyssey.data.proxy.ProxyType
 import io.github.nodyssey.data.settings.AccountBadgeStyle
 import io.github.nodyssey.data.settings.AppLanguage
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.PostReplyStyle
 import io.github.nodyssey.data.settings.ReadMarkStyle
@@ -64,6 +65,10 @@ import io.github.nodyssey.ui.resources.settings_clear_cache
 import io.github.nodyssey.ui.resources.settings_clear_cache_size
 import io.github.nodyssey.ui.resources.settings_clipboard_post
 import io.github.nodyssey.ui.resources.settings_clipboard_post_hint
+import io.github.nodyssey.ui.resources.settings_display_density
+import io.github.nodyssey.ui.resources.settings_display_density_compact
+import io.github.nodyssey.ui.resources.settings_display_density_hint
+import io.github.nodyssey.ui.resources.settings_display_density_standard
 import io.github.nodyssey.ui.resources.settings_doh_entry
 import io.github.nodyssey.ui.resources.settings_doh_summary_chain
 import io.github.nodyssey.ui.resources.settings_eink
@@ -72,11 +77,9 @@ import io.github.nodyssey.ui.resources.settings_entry_off
 import io.github.nodyssey.ui.resources.settings_home_page_bar
 import io.github.nodyssey.ui.resources.settings_home_page_bar_hint
 import io.github.nodyssey.ui.resources.settings_language
-import io.github.nodyssey.ui.resources.settings_language_en
 import io.github.nodyssey.ui.resources.settings_language_restart_hint
 import io.github.nodyssey.ui.resources.settings_language_system
 import io.github.nodyssey.ui.resources.settings_language_zh_hans
-import io.github.nodyssey.ui.resources.settings_language_zh_hant
 import io.github.nodyssey.ui.resources.settings_licenses
 import io.github.nodyssey.ui.resources.settings_network
 import io.github.nodyssey.ui.resources.settings_network_check_entry
@@ -201,6 +204,7 @@ fun SettingsRoute(
         supportedRefreshRates = rememberDisplayRefreshRates(),
         onDisplayRefreshRateChange = viewModel::setDisplayRefreshRate,
         onPadLayoutModeChange = viewModel::setPadLayoutMode,
+        onDisplayDensityChange = viewModel::setDisplayDensity,
         onFontScaleChange = viewModel::setFontScale,
         onStickerUniformSizeChange = viewModel::setStickerUniformSize,
         onStickerSizeChange = viewModel::setStickerSize,
@@ -265,6 +269,7 @@ fun SettingsScreen(
     onDisplayRefreshRateChange: (Int) -> Unit = {},
     padLayoutSupported: Boolean = rememberPadLayoutOptionAvailable(),
     onPadLayoutModeChange: (PadLayoutMode) -> Unit = {},
+    onDisplayDensityChange: (DisplayDensity) -> Unit = {},
     onPredictiveBackChange: (Boolean) -> Unit = {},
     onPostReplyStyleChange: (PostReplyStyle) -> Unit = {},
     onShowAuthorAccountInfoChange: (Boolean) -> Unit = {},
@@ -320,6 +325,7 @@ fun SettingsScreen(
         if (padLayoutSupported) {
             add(padLayoutModeChoice(settings.padLayoutMode, onPadLayoutModeChange))
         }
+        add(displayDensityChoice(settings.displayDensity, onDisplayDensityChange))
         // Language belongs with the rest of the app's appearance and closes the group.
         add(appLanguageChoice(settings.appLanguage, onAppLanguageChange))
     }
@@ -592,8 +598,9 @@ fun SettingsScreen(
                     icon = PlazaIcons.VpnLock,
                 ),
             )
-            // Only platforms with a DoH implementation supply a chain. Default app links are handled the same way.
-            state.dohChain?.let { chain ->
+            // Platform support is stable; the current chain may still be loading or empty because DoH is off.
+            if (state.hasDohSettings) {
+                val chain = state.dohChain.orEmpty()
                 add(
                     SettingsItem.Link(
                         key = "doh",
@@ -797,23 +804,15 @@ private fun dohSummary(chain: List<DohServer>): String {
     return if (chain.size == 1) name else stringResource(Res.string.settings_doh_summary_chain, name, chain.size)
 }
 
-/**
- * The four entries of 语言, in the order the menu lists them.
- *
- * The three that name a bundle read the same in every language, because each is written in the one
- * it selects — that is what lets a reader who has landed in a language they cannot read find their
- * way back out. Only the first is translated, and it is the one that has to be, since it describes
- * a behaviour rather than naming a language.
- */
+/** The two supported entries of 语言, in the order the menu lists them. */
 @Composable
-private fun appLanguageChoices(): List<Pair<AppLanguage, String>> =
-    listOf(
+private fun appLanguageChoices(): List<Pair<AppLanguage, String>> {
+    val labels = mapOf(
         AppLanguage.SYSTEM to stringResource(Res.string.settings_language_system),
         AppLanguage.SIMPLIFIED_CHINESE to stringResource(Res.string.settings_language_zh_hans),
-        AppLanguage.TRADITIONAL_CHINESE to stringResource(Res.string.settings_language_zh_hant),
-        AppLanguage.ENGLISH to stringResource(Res.string.settings_language_en),
     )
-
+    return AppLanguage.selectable.map { language -> language to checkNotNull(labels[language]) }
+}
 /**
  * 已读标记's four answers, in the order [ReadMarkStyle] declares them.
  *
@@ -861,6 +860,21 @@ private fun padLayoutModeChoice(selected: PadLayoutMode, onSelect: (PadLayoutMod
         onSelect = onSelect,
         presentation = SettingsChoicePresentation.Segmented,
         description = stringResource(Res.string.settings_pad_layout_mode_hint),
+    )
+
+@Composable
+private fun displayDensityChoice(selected: DisplayDensity, onSelect: (DisplayDensity) -> Unit): SettingsItem.Choice =
+    settingsChoice(
+        key = "display-density",
+        title = stringResource(Res.string.settings_display_density),
+        choices = listOf(
+            DisplayDensity.STANDARD to stringResource(Res.string.settings_display_density_standard),
+            DisplayDensity.COMPACT to stringResource(Res.string.settings_display_density_compact),
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        presentation = SettingsChoicePresentation.Segmented,
+        description = stringResource(Res.string.settings_display_density_hint),
     )
 
 @Composable

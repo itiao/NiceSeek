@@ -30,7 +30,7 @@ object AndroidActiveSite {
         val preferences = preferences(context)
         if (preferences.getString(KEY_SITE, null) != Site.NODESEEK.storedValue) {
             // Preserve the legacy preference file name so an old non-NodeSeek choice cannot reappear.
-            preferences.edit().putString(KEY_SITE, Site.NODESEEK.storedValue).commit()
+            preferences.edit().putString(KEY_SITE, Site.NODESEEK.storedValue).apply()
         }
     }
 

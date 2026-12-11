@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -61,12 +62,14 @@ actual fun TurnstileWidget(
     val currentExpired by rememberUpdatedState(onExpired)
     val currentUnavailable by rememberUpdatedState(onUnavailable)
     val document = remember(sitekey, darkTheme) { turnstileDocument(sitekey, darkTheme) }
+    val baseUrl = LocalTurnstileOrigin.current.trimEnd('/') + "/"
     // A plain box, not snapshot state: `update` runs in the apply phase, and writing state there to
     // remember what it already did would schedule a recomposition to say nothing.
     val lastReset = remember { intArrayOf(resetSignal) }
     val navigationPolicy = remember { TurnstileNavigationPolicy(allowInitialDocument = false) }
-    AndroidView(
-        modifier = modifier,
+    key(baseUrl, sitekey, darkTheme) {
+        AndroidView(
+            modifier = modifier,
         factory = { context ->
             // Built here rather than remembered above: `factory` already runs exactly once, and the
             // callbacks it closes over are `rememberUpdatedState` reads, so they stay current on
@@ -105,7 +108,7 @@ actual fun TurnstileWidget(
                     }
                 // The base URL is the sitekey's hostname check — see [turnstileDocument].
                 loadDataWithBaseURL(
-                    NodeSeekSite.BASE_URL + "/",
+                    baseUrl,
                     document,
                     "text/html",
                     "utf-8",
@@ -130,7 +133,8 @@ actual fun TurnstileWidget(
             // sign-in screen's `onRelease` carries.
             view.destroy()
         },
-    )
+        )
+    }
 }
 
 /**

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import io.github.nodyssey.data.attendance.AutoAttendanceConfig
+import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.ReadMarkStyle
 import io.github.nodyssey.data.settings.ReportFormat
@@ -32,6 +33,18 @@ import org.robolectric.annotation.GraphicsMode
 class SettingsScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun `encrypted DNS entry is visible before its resolver chain loads`() {
+        var opened = false
+        showSettings(
+            state = { SettingsUiState(hasDohSettings = true) },
+            onOpenDoh = { opened = true },
+        )
+
+        composeRule.onNodeWithText("加密 DNS").performScrollTo().performClick()
+        composeRule.runOnIdle { assertTrue(opened) }
+    }
 
     @Test
     fun `font size label follows drag state without applying it`() {
@@ -166,6 +179,17 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `display density segment sends the selected density enum`() {
+        var selected: DisplayDensity? = null
+        showSettings(
+            state = { SettingsUiState(UserSettings(displayDensity = DisplayDensity.STANDARD)) },
+            onDisplayDensityChange = { selected = it },
+        )
+        composeRule.onNodeWithText("紧凑").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(DisplayDensity.COMPACT, selected) }
+    }
+
+    @Test
     fun `clearing the cache cannot be requested again until the current clear finishes`() {
         val state = mutableStateOf(SettingsUiState(isClearingCache = true))
         var requests = 0
@@ -218,7 +242,9 @@ class SettingsScreenTest {
         onReadMarkStyleChange: (ReadMarkStyle) -> Unit = {},
         onReportFormatChange: (ReportFormat) -> Unit = {},
         onPadLayoutModeChange: (PadLayoutMode) -> Unit = {},
+        onDisplayDensityChange: (DisplayDensity) -> Unit = {},
         onClearCache: () -> Unit = {},
+        onOpenDoh: () -> Unit = {},
     ) {
         composeRule.setContent {
             PlazaTheme {
@@ -242,7 +268,9 @@ class SettingsScreenTest {
                     onUpdateCheckOnLaunchChange = {},
                     onUpdateDevChannelChange = {},
                     onPadLayoutModeChange = onPadLayoutModeChange,
+                    onDisplayDensityChange = onDisplayDensityChange,
                     onClearCache = onClearCache,
+                    onOpenDoh = onOpenDoh,
                 )
             }
         }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.nodyssey.data.diagnostics.EgressComparison
 import io.github.nodyssey.data.diagnostics.NetworkDiagnostics
 import io.github.nodyssey.data.diagnostics.NetworkEnvironment
 import io.github.nodyssey.data.diagnostics.PostResponseDiagnostic
@@ -46,9 +47,12 @@ class NetworkCheckViewModel(
                 // The environment survives: it is instant, it does not change between runs of
                 // the same visit, and blanking it would hide the rows most likely to hold the
                 // answer for as long as the slow half takes.
-                _uiState.update { it.copy(running = true, forum = null, updates = null) }
-                val savedFailure = diagnostics.recentPostFailure()
-                _uiState.update { it.copy(environment = diagnostics.environment(), postFailure = savedFailure) }
+                _uiState.update { it.copy(running = true, forum = null, updates = null, egress = null) }
+                val postFailure = diagnostics.recentPostFailure()
+                val searchFailure = diagnostics.recentSearchFailure()
+                _uiState.update {
+                    it.copy(environment = diagnostics.environment(), postFailure = postFailure, searchFailure = searchFailure)
+                }
                 // One at a time, deliberately. Two probes in flight together share the connection
                 // and each one measures the other's contention, which on the connections this screen
                 // exists for is most of what it would be measuring. The screen is slower to fill in
@@ -56,14 +60,19 @@ class NetworkCheckViewModel(
                 val forum = diagnostics.probe(ProbeTarget.FORUM)
                 _uiState.update { it.copy(forum = forum) }
                 val updates = diagnostics.probe(ProbeTarget.UPDATES)
-                _uiState.update { it.copy(updates = updates, running = false) }
+                _uiState.update { it.copy(updates = updates) }
+                // Read the two stacks after the probes, not alongside them: sharing the connection
+                // would make both measurements contend with the report's own probes.
+                val egress = diagnostics.egressComparison()
+                _uiState.update { it.copy(egress = egress, running = false) }
             }
     }
 
-    fun clearPostFailure() {
+    fun clearFailures() {
         viewModelScope.launch {
             diagnostics.clearPostFailure()
-            _uiState.update { it.copy(postFailure = null) }
+            diagnostics.clearSearchFailure()
+            _uiState.update { it.copy(postFailure = null, searchFailure = null) }
         }
     }
 
@@ -93,4 +102,7 @@ data class NetworkCheckUiState(
     val forum: ProbeResult? = null,
     val updates: ProbeResult? = null,
     val postFailure: PostResponseDiagnostic? = null,
+    val searchFailure: PostResponseDiagnostic? = null,
+    /** Egress comparison is filled after both probes; null also means unsupported on this platform. */
+    val egress: EgressComparison? = null,
 )
