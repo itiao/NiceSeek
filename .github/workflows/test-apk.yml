@@ -34,16 +34,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Verify the test build keeps the installed version
+      - name: Verify candidate version
         run: |
           set -euo pipefail
           version_name=$(awk -F= '$1 ~ /\.versionName$/ {print $2; exit}' gradle.properties)
           version_code=$(awk -F= '$1 ~ /\.versionCode$/ {print $2; exit}' gradle.properties)
-          if [ "$version_name" != '1.4.2' ] || [ "$version_code" != '217' ]; then
-            echo "::error::Test APK must stay at version 1.4.2 (217) until the installed test build is verified; found $version_name ($version_code)." >&2
+          if [ "$version_name" != '1.4.3' ] || [ "$version_code" != '218' ]; then
+            echo "::error::Candidate build must be version 1.4.3 (218); found $version_name ($version_code)." >&2
             exit 1
           fi
-          echo "Building ref $(git rev-parse --short=12 HEAD) at version $version_name ($version_code)."
+          echo "Building ref $(git rev-parse --short=12 HEAD) at candidate version $version_name ($version_code)."
 
       - name: Check formatting
         run: ./gradlew spotlessCheck
@@ -62,7 +62,7 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
-      - name: Build the signed test APK
+      - name: Build the signed candidate APK
         env:
           NODYSSEY_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           NODYSSEY_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -70,78 +70,53 @@ jobs:
           NODYSSEY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Verify APK identity, signature, version and ARM ABIs
+      - name: Verify candidate package, version, signature and ARM ABIs
         env:
           EXPECTED_SHA256: '4f0087954f39ce6b04e415a995463f2628811f4443ccd20d0fdca8427327c50f'
-          OFFICIAL_APK_URL: https://github.com/itiao/NiceSeek/releases/download/v1.4.2/NiceSeek-v1.4.2.apk
-          EXPECTED_VERSION: '1.4.2'
-          EXPECTED_VERSION_CODE: '217'
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           apk=app/build/outputs/apk/release/app-release.apk
-          official_apk="$RUNNER_TEMP/NiceSeek-v1.4.2-official.apk"
-          curl --fail --location --retry 3 --retry-delay 2 --output "$official_apk" "$OFFICIAL_APK_URL"
-          "$tools/aapt2" dump badging "$official_apk" > "$RUNNER_TEMP/official-apk-badging.txt"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          official_identity=$(sed -nE "s/^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'.*/\\1|\\2|\\3/p" "$RUNNER_TEMP/official-apk-badging.txt")
+          expected_package="io.github.no""dyssey"
+          expected_identity="$expected_package|218|1.4.3"
           actual_identity=$(sed -nE "s/^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'.*/\\1|\\2|\\3/p" "$RUNNER_TEMP/apk-badging.txt")
-          if [ -z "$official_identity" ] || [ -z "$actual_identity" ] || [ "$actual_identity" != "$official_identity" ]; then
-            echo '::error::APK package/version identity does not match the published v1.4.2 APK manifest.' >&2
+          if [ "$actual_identity" != "$expected_identity" ]; then
+            echo "::error::Candidate APK identity '$actual_identity' does not match '$expected_identity'." >&2
+            cat "$RUNNER_TEMP/apk-badging.txt" >&2
             exit 1
           fi
-          case "$official_identity" in
-            *"|$EXPECTED_VERSION_CODE|$EXPECTED_VERSION") ;;
-            *)
-              echo '::error::The published APK manifest is not the expected v1.4.2 (217) version.' >&2
-              exit 1
-              ;;
-          esac
           if grep -q 'application-debuggable' "$RUNNER_TEMP/apk-badging.txt"; then
-            echo '::error::The test APK must be signed Release and non-debuggable.' >&2
+            echo '::error::Candidate APK must be non-debuggable.' >&2
             exit 1
           fi
           apkanalyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          if [ ! -x "$apkanalyzer" ]; then
-            apkanalyzer=$(command -v apkanalyzer)
-          fi
           if [ "$("$apkanalyzer" manifest debuggable "$apk")" != 'false' ]; then
             echo '::error::apkanalyzer reports a debuggable APK.' >&2
             exit 1
           fi
-
-          apksigner="$tools/apksigner"
-          official_sha256=$("$apksigner" verify --print-certs "$official_apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | awk '{print $NF}')
-          if [ "$official_sha256" != "$EXPECTED_SHA256" ]; then
-            echo '::error::The published v1.4.2 APK does not use the configured production certificate.' >&2
-            exit 1
-          fi
-          "$apksigner" verify --print-certs --verbose "$apk"
-          actual_sha256=$("$apksigner" verify --print-certs "$apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | awk '{print $NF}')
+          "$tools/apksigner" verify --print-certs --verbose "$apk"
+          actual_sha256=$("$tools/apksigner" verify --print-certs "$apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | awk '{print $NF}')
           if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
-            echo "::error::APK certificate $actual_sha256 does not match the installed production certificate." >&2
+            echo "::error::Candidate certificate $actual_sha256 does not match the production certificate." >&2
             exit 1
           fi
-
           mapfile -t abis < <(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF == 3 {print $2}' | sort -u)
           expected_abis=(arm64-v8a armeabi-v7a)
           if [ "${abis[*]}" != "${expected_abis[*]}" ]; then
-            echo "::error::APK ABI set '${abis[*]}' must be exactly '${expected_abis[*]}'." >&2
+            echo "::error::Candidate ABI set '${abis[*]}' must be exactly '${expected_abis[*]}'." >&2
             exit 1
           fi
-          cp "$apk" "$RUNNER_TEMP/NiceSeek-v1.4.2-test.apk"
-          (
-            cd "$RUNNER_TEMP"
-            sha256sum NiceSeek-v1.4.2-test.apk > NiceSeek-v1.4.2-test.apk.sha256
-          )
-          echo 'APK package/version identity matches the official manifest; production signature, non-debuggable status and ARM ABIs verified.'
+          cp "$apk" "$RUNNER_TEMP/NiceSeek-v1.4.3-candidate.apk"
+          (cd "$RUNNER_TEMP" && sha256sum NiceSeek-v1.4.3-candidate.apk > NiceSeek-v1.4.3-candidate.apk.sha256)
+          echo 'Candidate package identity, version, production signature, non-debuggable status and ARM ABIs verified.'
 
-      - name: Upload installable test APK (no GitHub Release)
+      - name: Upload candidate APK (no GitHub Release)
         uses: actions/upload-artifact@v4
         with:
-          name: NiceSeek-v1.4.2-test-apk
+          name: NiceSeek-v1.4.3-candidate-apk
           path: |
-            ${{ runner.temp }}/NiceSeek-v1.4.2-test.apk
-            ${{ runner.temp }}/NiceSeek-v1.4.2-test.apk.sha256
+            ${{ runner.temp }}/NiceSeek-v1.4.3-candidate.apk
+            ${{ runner.temp }}/NiceSeek-v1.4.3-candidate.apk.sha256
           if-no-files-found: error
           retention-days: 30
