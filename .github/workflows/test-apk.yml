@@ -49,7 +49,7 @@ jobs:
         run: ./gradlew spotlessCheck
 
       - name: Board editor regression tests
-        run: ./gradlew :ui:testAndroidHostTest --tests '*BoardEditorTest'
+        run: ./gradlew :ui:testAndroidHostTest --tests '*BoardEditorTest' --tests '*BoardDragEinkTest'
 
       - name: Decode the production signing keystore
         env:
@@ -68,24 +68,35 @@ jobs:
           NODYSSEY_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           NODYSSEY_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           NODYSSEY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease -Pniceseek.testApplicationId=true
+        run: ./gradlew :app:assembleRelease
 
       - name: Verify APK identity, signature, version and ARM ABIs
         env:
           EXPECTED_SHA256: '4f0087954f39ce6b04e415a995463f2628811f4443ccd20d0fdca8427327c50f'
-          EXPECTED_PACKAGE: io.github.itiao.niceseek.test
+          OFFICIAL_APK_URL: https://github.com/itiao/NiceSeek/releases/download/v1.4.2/NiceSeek-v1.4.2.apk
           EXPECTED_VERSION: '1.4.2'
           EXPECTED_VERSION_CODE: '217'
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           apk=app/build/outputs/apk/release/app-release.apk
+          official_apk="$RUNNER_TEMP/NiceSeek-v1.4.2-official.apk"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$official_apk" "$OFFICIAL_APK_URL"
+          "$tools/aapt2" dump badging "$official_apk" > "$RUNNER_TEMP/official-apk-badging.txt"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          if ! grep -Fq "package: name='$EXPECTED_PACKAGE' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION'" "$RUNNER_TEMP/apk-badging.txt"; then
-            echo '::error::APK package, versionCode or versionName does not match the approved test identity.' >&2
-            cat "$RUNNER_TEMP/apk-badging.txt" >&2
+          official_identity=$(sed -nE "s/^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'.*/\\1|\\2|\\3/p" "$RUNNER_TEMP/official-apk-badging.txt")
+          actual_identity=$(sed -nE "s/^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'.*/\\1|\\2|\\3/p" "$RUNNER_TEMP/apk-badging.txt")
+          if [ -z "$official_identity" ] || [ -z "$actual_identity" ] || [ "$actual_identity" != "$official_identity" ]; then
+            echo '::error::APK package/version identity does not match the published v1.4.2 APK manifest.' >&2
             exit 1
           fi
+          case "$official_identity" in
+            *"|$EXPECTED_VERSION_CODE|$EXPECTED_VERSION") ;;
+            *)
+              echo '::error::The published APK manifest is not the expected v1.4.2 (217) version.' >&2
+              exit 1
+              ;;
+          esac
           if grep -q 'application-debuggable' "$RUNNER_TEMP/apk-badging.txt"; then
             echo '::error::The test APK must be signed Release and non-debuggable.' >&2
             exit 1
@@ -100,6 +111,11 @@ jobs:
           fi
 
           apksigner="$tools/apksigner"
+          official_sha256=$("$apksigner" verify --print-certs "$official_apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | awk '{print $NF}')
+          if [ "$official_sha256" != "$EXPECTED_SHA256" ]; then
+            echo '::error::The published v1.4.2 APK does not use the configured production certificate.' >&2
+            exit 1
+          fi
           "$apksigner" verify --print-certs --verbose "$apk"
           actual_sha256=$("$apksigner" verify --print-certs "$apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | awk '{print $NF}')
           if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
@@ -118,7 +134,7 @@ jobs:
             cd "$RUNNER_TEMP"
             sha256sum NiceSeek-v1.4.2-test.apk > NiceSeek-v1.4.2-test.apk.sha256
           )
-          echo 'APK identity, production signature, version, non-debuggable status and ARM ABIs verified.'
+          echo 'APK package/version identity matches the official manifest; production signature, non-debuggable status and ARM ABIs verified.'
 
       - name: Upload installable test APK (no GitHub Release)
         uses: actions/upload-artifact@v4
