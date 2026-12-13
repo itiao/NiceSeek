@@ -208,7 +208,7 @@ jobs:
           NODYSSEY_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           NODYSSEY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease
-      # v1.4.2 is installed as the base application ID (without a build-type suffix).
+      # Production installs use the stable base application ID (without a build-type suffix).
       # The test APK has its own `.test` ID in test-apk.yml so it can coexist with production.
       - name: Verify application id, version and ARM ABIs
         run: |
@@ -216,7 +216,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           apk=app/build/outputs/apk/release/app-release.apk
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          expected_package="io.github.itiao.niceseek"
+          expected_package="io.github.nodyssey"
           if ! grep -Fq "package: name='$expected_package' versionCode='${{ steps.declared.outputs.version_code }}' versionName='${{ steps.version.outputs.version }}'" "$RUNNER_TEMP/apk-badging.txt"; then
             echo "::error::Release APK package, versionCode or versionName does not match the production install identity." >&2
             cat "$RUNNER_TEMP/apk-badging.txt" >&2
