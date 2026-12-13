@@ -813,6 +813,7 @@ private fun appLanguageChoices(): List<Pair<AppLanguage, String>> {
     )
     return AppLanguage.selectable.map { language -> language to checkNotNull(labels[language]) }
 }
+
 /**
  * 已读标记's four answers, in the order [ReadMarkStyle] declares them.
  *

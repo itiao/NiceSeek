@@ -62,8 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -111,8 +111,8 @@ import io.github.nodyssey.ui.resources.profile_attendance_board
 import io.github.nodyssey.ui.resources.profile_attendance_checking
 import io.github.nodyssey.ui.resources.profile_attendance_done
 import io.github.nodyssey.ui.resources.profile_attendance_modes
-import io.github.nodyssey.ui.resources.profile_attendance_title
 import io.github.nodyssey.ui.resources.profile_attendance_signed
+import io.github.nodyssey.ui.resources.profile_attendance_title
 import io.github.nodyssey.ui.resources.profile_chicken
 import io.github.nodyssey.ui.resources.profile_guest_benefit_attendance
 import io.github.nodyssey.ui.resources.profile_guest_benefit_attendance_hint
@@ -560,10 +560,10 @@ private fun AccountCard(
                     containerColor = container,
                     shape = connectedBalanceShape(index, balances.lastIndex),
                     contentPadding =
-                        PaddingValues(
-                            horizontal = 10.dp,
-                            vertical = if (restoredAndroidControls) 0.dp else Spacing.sm,
-                        ),
+                    PaddingValues(
+                        horizontal = 10.dp,
+                        vertical = if (restoredAndroidControls) 0.dp else Spacing.sm,
+                    ),
                     verticalArrangement = if (restoredAndroidControls) Arrangement.Center else Arrangement.Top,
                     modifier = Modifier.weight(1f).then(
                         if (restoredAndroidControls) Modifier.fillMaxHeight() else Modifier,
@@ -602,27 +602,29 @@ private fun AccountCard(
                                     style = valueStyle,
                                     maxLines = 1,
                                 )
+
                                 state.hasSignedInToday -> Text(
                                     text = stringResource(Res.string.profile_attendance_signed),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
+
                                 else -> {
                                     val attendanceEnabled = !state.isSigningIn && !state.isAttendanceUnknown
                                     if (restoredAndroidControls) {
                                         val attendanceLabel = stringResource(Res.string.profile_attendance_title)
                                         Box(
                                             modifier =
-                                                Modifier
-                                                    .height(32.dp)
-                                                    .clickable(
-                                                        enabled = attendanceEnabled,
-                                                        role = Role.Button,
-                                                        onClickLabel = attendanceLabel,
-                                                        onClick = onAttendance,
-                                                    )
-                                                    .padding(horizontal = 2.dp),
+                                            Modifier
+                                                .height(32.dp)
+                                                .clickable(
+                                                    enabled = attendanceEnabled,
+                                                    role = Role.Button,
+                                                    onClickLabel = attendanceLabel,
+                                                    onClick = onAttendance,
+                                                )
+                                                .padding(horizontal = 2.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(

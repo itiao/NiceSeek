@@ -67,6 +67,7 @@ class AppLanguageRecompositionTest {
         val systemLocale = AndroidAppLanguage.localesFor(AppLanguage.SYSTEM)[0].toLanguageTag()
         composeRule.onNodeWithText("$systemLocale:语言").assertIsDisplayed()
     }
+
     /**
      * The cold-start frames, where the settings store has not answered yet and the language on
      * screen is whatever `attachBaseContext` already applied. Null must change nothing: not the

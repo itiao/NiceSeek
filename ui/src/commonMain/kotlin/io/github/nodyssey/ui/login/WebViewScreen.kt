@@ -26,6 +26,7 @@ enum class WebViewGoal {
 
     /** Close once Cloudflare has issued a clearance cookie. */
     CHALLENGE,
+
     /** A user-visible, same-origin browser session for a third-party probe panel challenge. */
     PROBE_CHALLENGE,
 
@@ -162,6 +163,7 @@ internal fun webViewPolicy(
             // it (`Site.signInProviderHosts`). Nothing about Telegram applies.
             WebViewGoal.SIGN_IN, WebViewGoal.ONE_TAP_SIGN_IN, WebViewGoal.CHALLENGE ->
                 NodeSeekSite::isTrustedWebViewUrl
+
             WebViewGoal.PROBE_CHALLENGE -> {
                 { target ->
                     val origin = challengeUrl?.let(::probeChallengeOrigin)

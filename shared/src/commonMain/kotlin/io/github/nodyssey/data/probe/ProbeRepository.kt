@@ -163,9 +163,7 @@ interface ProbeRepository {
         throw ProbeException(ProbeError.UNSUPPORTED)
 
     /** Send a real widget response to CFSM and cache its short-lived, server-issued verified credential. */
-    suspend fun submitTurnstileToken(address: String, kind: ProbeKind, token: String) {
-        throw ProbeException(ProbeError.UNSUPPORTED)
-    }
+    suspend fun submitTurnstileToken(address: String, kind: ProbeKind, token: String): Unit = throw ProbeException(ProbeError.UNSUPPORTED)
 
     /** A panel is saved together with its first successful snapshot. */
     suspend fun save(

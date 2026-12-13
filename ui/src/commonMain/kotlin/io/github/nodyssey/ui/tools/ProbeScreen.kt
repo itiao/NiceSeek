@@ -1,8 +1,6 @@
 package io.github.nodyssey.ui.tools
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -53,6 +53,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
@@ -72,12 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -89,9 +92,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.semantics.contentType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,12 +110,14 @@ import io.github.nodyssey.data.probe.ProbeNodeEntry
 import io.github.nodyssey.data.probe.ProbePanel
 import io.github.nodyssey.data.probe.ProbeTurnstileChallenge
 import io.github.nodyssey.data.probe.ProbeUsageLevel
+import io.github.nodyssey.data.session.SessionRepository
 import io.github.nodyssey.ui.common.PlazaSheet
+import io.github.nodyssey.ui.login.LocalTurnstileOrigin
+import io.github.nodyssey.ui.login.TurnstileWidget
+import io.github.nodyssey.ui.login.WebViewGoal
+import io.github.nodyssey.ui.login.WebViewRoute
+import io.github.nodyssey.ui.login.probeChallengeOrigin
 import io.github.nodyssey.ui.resources.Res
-import io.github.nodyssey.ui.resources.probe_challenge_title
-import io.github.nodyssey.ui.resources.probe_error_turnstile
-import io.github.nodyssey.ui.resources.probe_turnstile_verified
-import io.github.nodyssey.ui.resources.probe_testing
 import io.github.nodyssey.ui.resources.action_cancel
 import io.github.nodyssey.ui.resources.action_close
 import io.github.nodyssey.ui.resources.action_refresh
@@ -139,12 +141,14 @@ import io.github.nodyssey.ui.resources.probe_auth_session_saved
 import io.github.nodyssey.ui.resources.probe_auth_two_factor
 import io.github.nodyssey.ui.resources.probe_auth_username
 import io.github.nodyssey.ui.resources.probe_cached_at
+import io.github.nodyssey.ui.resources.probe_challenge_title
 import io.github.nodyssey.ui.resources.probe_clear_filter
 import io.github.nodyssey.ui.resources.probe_cores
 import io.github.nodyssey.ui.resources.probe_disk
 import io.github.nodyssey.ui.resources.probe_edit
 import io.github.nodyssey.ui.resources.probe_empty_description
 import io.github.nodyssey.ui.resources.probe_empty_title
+import io.github.nodyssey.ui.resources.probe_error_turnstile
 import io.github.nodyssey.ui.resources.probe_filter_alert
 import io.github.nodyssey.ui.resources.probe_filter_all
 import io.github.nodyssey.ui.resources.probe_filter_offline
@@ -178,10 +182,12 @@ import io.github.nodyssey.ui.resources.probe_status_alert_count
 import io.github.nodyssey.ui.resources.probe_test_and_save
 import io.github.nodyssey.ui.resources.probe_testing
 import io.github.nodyssey.ui.resources.probe_title
+import io.github.nodyssey.ui.resources.probe_turnstile_verified
 import io.github.nodyssey.ui.resources.probe_updated_at
 import io.github.nodyssey.ui.resources.probe_view_cards
 import io.github.nodyssey.ui.resources.probe_view_compact
 import io.github.plaza.core.TimeFormat
+import io.github.plaza.core.net.UserAgent
 import io.github.plaza.designsys.component.AdaptiveAlertDialog
 import io.github.plaza.designsys.component.AdaptivePullToRefreshBox
 import io.github.plaza.designsys.component.AdaptiveTopBar
@@ -214,13 +220,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
-import io.github.nodyssey.data.session.SessionRepository
-import io.github.nodyssey.ui.login.LocalTurnstileOrigin
-import io.github.nodyssey.ui.login.TurnstileWidget
-import io.github.nodyssey.ui.login.WebViewGoal
-import io.github.nodyssey.ui.login.WebViewRoute
-import io.github.nodyssey.ui.login.probeChallengeOrigin
-import io.github.plaza.core.net.UserAgent
 
 @Composable
 internal fun ProbeRoute(
@@ -257,13 +256,21 @@ internal fun ProbeRoute(
             onSavePanel = viewModel::savePanel,
             onRemovePanel = viewModel::removePanel,
             onLoadCardLatencies = viewModel::loadCardLatencySparklines,
-            onOpenChallenge = if (challengeEnabled) { url ->
-                val origin = probeChallengeOrigin(url)
-                if (origin != null) challenge = ProbeChallengeRequest(url, origin)
-            } else null,
-            onOpenTurnstile = if (challengeEnabled) { address, kind, retry ->
-                turnstile = ProbeTurnstileRequest(address, kind, retry)
-            } else null,
+            onOpenChallenge = if (challengeEnabled) {
+                { url ->
+                    val origin = probeChallengeOrigin(url)
+                    if (origin != null) challenge = ProbeChallengeRequest(url, origin)
+                }
+            } else {
+                null
+            },
+            onOpenTurnstile = if (challengeEnabled) {
+                { address, kind, retry ->
+                    turnstile = ProbeTurnstileRequest(address, kind, retry)
+                }
+            } else {
+                null
+            },
             turnstileUserAgent = userAgent.takeIf { challengeEnabled },
             onLoadTurnstileChallenge = if (challengeEnabled) viewModel::loadTurnstileChallenge else null,
             onSubmitTurnstileToken = if (challengeEnabled) viewModel::submitTurnstileToken else null,
@@ -346,7 +353,9 @@ private fun ProbeTurnstileDialog(
                 Text(stringResource(Res.string.probe_error_turnstile))
                 when {
                     loading -> Text(stringResource(Res.string.probe_testing))
+
                     verifying -> Text(stringResource(Res.string.probe_testing))
+
                     challenge != null -> {
                         error?.let { ProbeErrorText(it) }
                         val widget = requireNotNull(challenge)
@@ -387,7 +396,9 @@ private fun ProbeTurnstileDialog(
                             )
                         }
                     }
+
                     error != null -> ProbeErrorText(requireNotNull(error))
+
                     else -> Text(stringResource(Res.string.probe_testing))
                 }
             }
@@ -444,6 +455,7 @@ private fun ProbeTurnstileInline(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         when {
             loading -> Text(stringResource(Res.string.probe_testing), style = MaterialTheme.typography.bodySmall)
+
             challenge != null -> {
                 error?.let { ProbeErrorText(it) }
                 val widget = requireNotNull(challenge)
@@ -497,6 +509,7 @@ private fun ProbeTurnstileInline(
                 }
                 if (verifying) Text(stringResource(Res.string.probe_testing), style = MaterialTheme.typography.bodySmall)
             }
+
             error != null -> {
                 ProbeErrorText(requireNotNull(error))
                 TextButton(onClick = { reloadGeneration += 1 }) {
@@ -717,7 +730,9 @@ internal fun ProbeScreen(
                                     val failedError = requireNotNull(failedPanel.refreshError)
                                     val challengeUrl = if (failedError == ProbeError.CHALLENGE) {
                                         probeChallengeUrl(failedPanel.address, failedPanel.kind)
-                                    } else null
+                                    } else {
+                                        null
+                                    }
                                     val turnstileAddress = failedPanel.address.takeIf {
                                         failedError == ProbeError.TURNSTILE_REQUIRED && failedPanel.kind == ProbeKind.CFSM
                                     }

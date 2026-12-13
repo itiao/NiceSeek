@@ -3,12 +3,12 @@ package io.github.nodyssey.ui.tools
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import io.github.plaza.core.net.UserAgent
 import io.github.nodyssey.data.probe.ProbeError
 import io.github.nodyssey.data.probe.ProbeKind
 import io.github.nodyssey.data.probe.ProbePanel
 import io.github.nodyssey.data.probe.ProbeSnapshot
 import io.github.nodyssey.data.probe.ProbeTurnstileChallenge
+import io.github.plaza.core.net.UserAgent
 import io.github.plaza.designsys.theme.PlazaTheme
 import org.junit.Assert.assertFalse
 import org.junit.Rule

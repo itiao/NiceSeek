@@ -16,7 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -51,7 +54,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -169,6 +171,8 @@ internal fun BoardStrip(
     var sortMenuOpen by rememberSaveable { mutableStateOf(false) }
     val rowState = rememberLazyListState()
     val iconOnly = LocalRestoredAndroidControls.current
+    val editorScrollState = rememberScrollState()
+    var boardDragActive by remember { mutableStateOf(false) }
     val selectedIndex = boards.indexOfFirst { it.slug == selectedSlug }
     val highlightedIndex = boards.indexOfFirst { it.slug == highlightedSlug }
         .takeIf { it >= 0 } ?: selectedIndex.coerceAtLeast(0)
@@ -242,13 +246,55 @@ internal fun BoardStrip(
 
     Column(
         Modifier
-            .animateContentSize(
-                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            .then(
+                if (iconOnly && expanded && editing) {
+                    Modifier
+                } else {
+                    Modifier.animateContentSize(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    )
+                },
+            )
+            // A fixed, small radius keeps the glass behind the full multi-row editor instead of
+            // rounding deeply into its contents. Keeping this behind the platform gate leaves iOS unchanged.
+            .then(
+                if (iconOnly && expanded) {
+                    Modifier.glassChromeSurface(
+                        layers = LocalPlazaLayers.current,
+                        darkTheme = LocalPlazaDarkTheme.current,
+                        shape = RoundedCornerShape(12.dp),
+                        elevated = true,
+                        backdrop = LocalLiquidGlassBackdrop.current,
+                        style = GlassSurfaceStyle.Navigation,
+                    )
+                } else {
+                    Modifier
+                },
             )
             // Keep the folded Android icon row compact; its fixed hit slots already supply the row height.
             .padding(
-                top = if (iconOnly && !expanded) 0.dp else if (iconOnly) Spacing.xs else Spacing.sm,
-                bottom = if (iconOnly && !expanded) 0.dp else if (iconOnly) 2.dp else Spacing.xs,
+                top = if (iconOnly && !expanded) {
+                    0.dp
+                } else if (iconOnly) {
+                    Spacing.xs
+                } else {
+                    Spacing.sm
+                },
+                bottom = if (iconOnly && !expanded) {
+                    0.dp
+                } else if (iconOnly) {
+                    2.dp
+                } else {
+                    Spacing.xs
+                },
+            )
+            .then(
+                if (iconOnly && expanded && editing) {
+                    Modifier.heightIn(max = BOARD_EDITOR_MAX_HEIGHT)
+                        .verticalScroll(editorScrollState, enabled = !boardDragActive)
+                } else {
+                    Modifier
+                },
             ),
     ) {
         AnimatedVisibility(visible = editing) {
@@ -296,6 +342,7 @@ internal fun BoardStrip(
                         commit(next)
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     },
+                    onDragActiveChange = { boardDragActive = it },
                     onTogglePark = ::togglePark,
                 )
             } else {
@@ -436,11 +483,11 @@ private fun BoardEditHeader(
                 contentPadding = ButtonDefaults.ExtraSmallContentPadding,
                 modifier = Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight),
                 colors =
-                    if (LocalRestoredAndroidControls.current) {
-                        ButtonDefaults.filledTonalButtonColors()
-                    } else {
-                        ButtonDefaults.buttonColors()
-                    },
+                if (LocalRestoredAndroidControls.current) {
+                    ButtonDefaults.filledTonalButtonColors()
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
             ) {
                 Text(stringResource(Res.string.board_edit_done))
             }
@@ -543,6 +590,7 @@ private fun ExpandedBoards(
     onBoardClick: (String?) -> Unit,
     onEnterEditing: () -> Unit,
     onReorder: (List<BoardSlot>) -> Unit,
+    onDragActiveChange: (Boolean) -> Unit,
     onTogglePark: (String) -> Unit,
 ) {
     val compactAndroidEditor = LocalRestoredAndroidControls.current && editing
@@ -571,9 +619,12 @@ private fun ExpandedBoards(
     var releasingKey by remember { mutableStateOf<String?>(null) }
     val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val liftSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val dragActiveChange by rememberUpdatedState(onDragActiveChange)
 
     fun release() {
-        val key = draggedKey ?: return
+        val key = draggedKey
+        dragActiveChange(false)
+        if (key == null) return
         draggedKey = null
         releasingKey = key
         scope.launch {
@@ -612,7 +663,7 @@ private fun ExpandedBoards(
                 if (editing) {
                     Modifier.pointerInput(Unit) {
                         var lastSent: List<BoardSlot>? = null
-                        detectDragGestures(
+                        detectDragGesturesAfterLongPress(
                             onDragStart = { start ->
                                 pointer = start
                                 releasingKey = null
@@ -622,12 +673,13 @@ private fun ExpandedBoards(
                                 // Locked 综合 stays first. It is still perfectly tappable; it is just
                                 // not draggable. (The parked boards are not in this flow at all.)
                                 draggedKey = slot?.takeIf { !it.locked && !it.parked }?.key
+                                dragActiveChange(draggedKey != null)
                                 grabWithinPill =
                                     draggedKey?.let { key -> start - (slotBounds[key]?.center ?: start) }
                                         ?: Offset.Zero
                             },
                             onDrag = { change, delta ->
-                                if (draggedKey == null) return@detectDragGestures
+                                if (draggedKey == null) return@detectDragGesturesAfterLongPress
                                 change.consume()
                                 pointer += delta
                                 val moved = currentSlots.reorderedFor(draggedKey, pointer, slotBounds)
@@ -978,15 +1030,15 @@ private fun BoardPill(
         shape = PillShape,
         colors = colors,
         border =
-            if (iconOnly && editorStyle) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-            } else if (iconOnly) {
-                null
-            } else {
-                PlazaChipDefaults.border(selected)
-            },
+        if (iconOnly && editorStyle) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        } else if (iconOnly) {
+            null
+        } else {
+            PlazaChipDefaults.border(selected)
+        },
         horizontalArrangement =
-            if (iconOnly) Arrangement.Center else Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+        if (iconOnly) Arrangement.Center else Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
         contentPadding = PaddingValues(horizontal = if (iconOnly) 0.dp else PILL_HORIZONTAL_PADDING),
     )
 }
@@ -1131,6 +1183,7 @@ private val ToggleIconSize = 18.dp
  * this is navigation the reader passes over on every screen of the feed, not a form. Compose still
  * hit-tests a pill this short at 48dp.
  */
+private val BOARD_EDITOR_MAX_HEIGHT = 420.dp
 private val PillHeight = 30.dp
 
 private val PillShape

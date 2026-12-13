@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import io.github.nodyssey.core.NodeSeekSite
 import io.github.plaza.core.net.UserAgent
 
 /**
@@ -70,69 +69,69 @@ actual fun TurnstileWidget(
     key(baseUrl, sitekey, darkTheme) {
         AndroidView(
             modifier = modifier,
-        factory = { context ->
-            // Built here rather than remembered above: `factory` already runs exactly once, and the
-            // callbacks it closes over are `rememberUpdatedState` reads, so they stay current on
-            // their own. Keeping the construction at the call site is also what lets lint resolve
-            // the argument to `addJavascriptInterface` — through `remember`'s type parameter it
-            // sees only `T`, and reports the annotated method as missing.
-            val bridge =
-                TurnstileBridge(
-                    onToken = { currentToken(it) },
-                    onExpired = { currentExpired() },
-                    onUnavailable = { currentUnavailable() },
-                )
-            WebView(context).apply {
-                setBackgroundColor(Color.TRANSPARENT)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                settings.safeBrowsingEnabled = true
-                // A widget is not a browser: no popups, and nothing a script opens by itself.
-                settings.setSupportMultipleWindows(false)
-                settings.javaScriptCanOpenWindowsAutomatically = false
-                if (!userAgent.isWebViewDefault) settings.userAgentString = userAgent.value
-                val cookies = CookieManager.getInstance()
-                cookies.setAcceptCookie(true)
-                cookies.setAcceptThirdPartyCookies(this, true)
-                addJavascriptInterface(bridge, TURNSTILE_BRIDGE)
-                webViewClient =
-                    object : WebViewClient() {
-                        /** Keep the document fixed, while allowing the challenge's child frames. */
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean = !navigationPolicy.allowsNavigation(request.isForMainFrame)
-                    }
-                // The base URL is the sitekey's hostname check — see [turnstileDocument].
-                loadDataWithBaseURL(
-                    baseUrl,
-                    document,
-                    "text/html",
-                    "utf-8",
-                    null,
-                )
-            }
-        },
-        update = { view ->
-            // Only ever a re-render, never a reload: `turnstile.reset()` asks Cloudflare for a fresh
-            // token in the widget that is already there, which is what the site's own form does after
-            // a refusal. A reload would cost the whole script fetch and drop the user back to an
-            // unticked box for no reason.
-            if (lastReset[0] != resetSignal) {
-                view.evaluateJavascript("nsTurnstileReset()", null)
-                lastReset[0] = resetSignal
-            }
-        },
-        onRelease = { view ->
-            view.removeJavascriptInterface(TURNSTILE_BRIDGE)
-            view.stopLoading()
-            // One undestroyed WebView holds on to its whole rendering stack — the same note the
-            // sign-in screen's `onRelease` carries.
-            view.destroy()
-        },
+            factory = { context ->
+                // Built here rather than remembered above: `factory` already runs exactly once, and the
+                // callbacks it closes over are `rememberUpdatedState` reads, so they stay current on
+                // their own. Keeping the construction at the call site is also what lets lint resolve
+                // the argument to `addJavascriptInterface` — through `remember`'s type parameter it
+                // sees only `T`, and reports the annotated method as missing.
+                val bridge =
+                    TurnstileBridge(
+                        onToken = { currentToken(it) },
+                        onExpired = { currentExpired() },
+                        onUnavailable = { currentUnavailable() },
+                    )
+                WebView(context).apply {
+                    setBackgroundColor(Color.TRANSPARENT)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.safeBrowsingEnabled = true
+                    // A widget is not a browser: no popups, and nothing a script opens by itself.
+                    settings.setSupportMultipleWindows(false)
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    if (!userAgent.isWebViewDefault) settings.userAgentString = userAgent.value
+                    val cookies = CookieManager.getInstance()
+                    cookies.setAcceptCookie(true)
+                    cookies.setAcceptThirdPartyCookies(this, true)
+                    addJavascriptInterface(bridge, TURNSTILE_BRIDGE)
+                    webViewClient =
+                        object : WebViewClient() {
+                            /** Keep the document fixed, while allowing the challenge's child frames. */
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean = !navigationPolicy.allowsNavigation(request.isForMainFrame)
+                        }
+                    // The base URL is the sitekey's hostname check — see [turnstileDocument].
+                    loadDataWithBaseURL(
+                        baseUrl,
+                        document,
+                        "text/html",
+                        "utf-8",
+                        null,
+                    )
+                }
+            },
+            update = { view ->
+                // Only ever a re-render, never a reload: `turnstile.reset()` asks Cloudflare for a fresh
+                // token in the widget that is already there, which is what the site's own form does after
+                // a refusal. A reload would cost the whole script fetch and drop the user back to an
+                // unticked box for no reason.
+                if (lastReset[0] != resetSignal) {
+                    view.evaluateJavascript("nsTurnstileReset()", null)
+                    lastReset[0] = resetSignal
+                }
+            },
+            onRelease = { view ->
+                view.removeJavascriptInterface(TURNSTILE_BRIDGE)
+                view.stopLoading()
+                // One undestroyed WebView holds on to its whole rendering stack — the same note the
+                // sign-in screen's `onRelease` carries.
+                view.destroy()
+            },
         )
     }
 }

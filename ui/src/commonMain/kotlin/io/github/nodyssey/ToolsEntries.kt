@@ -1,7 +1,6 @@
 package io.github.nodyssey
 
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.plaza.core.net.UserAgent
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import io.github.nodyssey.core.NodeSeekSite

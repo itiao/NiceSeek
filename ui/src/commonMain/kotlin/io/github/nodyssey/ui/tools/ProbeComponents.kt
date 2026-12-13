@@ -80,20 +80,18 @@ import io.github.nodyssey.ui.resources.probe_cycle_years
 import io.github.nodyssey.ui.resources.probe_disk
 import io.github.nodyssey.ui.resources.probe_edit
 import io.github.nodyssey.ui.resources.probe_error_access
-import io.github.nodyssey.ui.resources.probe_suspected_blocked_high
-import io.github.nodyssey.ui.resources.probe_suspected_blocked
-import io.github.nodyssey.ui.resources.probe_kind_lite_hint
-import io.github.nodyssey.ui.resources.probe_error_password_login_disabled
-import io.github.nodyssey.ui.resources.probe_error_two_factor_required
-import io.github.nodyssey.ui.resources.probe_error_credentials
 import io.github.nodyssey.ui.resources.probe_error_address
 import io.github.nodyssey.ui.resources.probe_error_challenge
-import io.github.nodyssey.ui.resources.probe_error_turnstile
+import io.github.nodyssey.ui.resources.probe_error_credentials
 import io.github.nodyssey.ui.resources.probe_error_format
 import io.github.nodyssey.ui.resources.probe_error_network
+import io.github.nodyssey.ui.resources.probe_error_password_login_disabled
 import io.github.nodyssey.ui.resources.probe_error_storage
+import io.github.nodyssey.ui.resources.probe_error_turnstile
+import io.github.nodyssey.ui.resources.probe_error_two_factor_required
 import io.github.nodyssey.ui.resources.probe_kind_cfsm_hint
 import io.github.nodyssey.ui.resources.probe_kind_komari_hint
+import io.github.nodyssey.ui.resources.probe_kind_lite_hint
 import io.github.nodyssey.ui.resources.probe_kind_monitor_hint
 import io.github.nodyssey.ui.resources.probe_latency_more_targets
 import io.github.nodyssey.ui.resources.probe_loss_badge
@@ -119,6 +117,8 @@ import io.github.nodyssey.ui.resources.probe_status_all_online
 import io.github.nodyssey.ui.resources.probe_status_error
 import io.github.nodyssey.ui.resources.probe_status_offline_count
 import io.github.nodyssey.ui.resources.probe_status_unknown_count
+import io.github.nodyssey.ui.resources.probe_suspected_blocked
+import io.github.nodyssey.ui.resources.probe_suspected_blocked_high
 import io.github.nodyssey.ui.resources.probe_traffic_mode_down
 import io.github.nodyssey.ui.resources.probe_traffic_mode_max
 import io.github.nodyssey.ui.resources.probe_traffic_mode_min
@@ -130,13 +130,13 @@ import io.github.nodyssey.ui.resources.probe_uptime_minutes
 import io.github.nodyssey.ui.resources.probe_uptime_short_days
 import io.github.nodyssey.ui.resources.probe_uptime_short_hours
 import io.github.nodyssey.ui.resources.probe_uptime_short_minutes
+import io.github.nodyssey.ui.resources.probe_verify_challenge
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.InlineBanner
 import io.github.plaza.designsys.component.LayerCard
-import io.github.plaza.designsys.component.TonalTag
-import io.github.nodyssey.ui.resources.probe_verify_challenge
 import io.github.plaza.designsys.component.PlazaIcon
 import io.github.plaza.designsys.component.PlazaIcons
+import io.github.plaza.designsys.component.TonalTag
 import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaExtraColors
 import io.github.plaza.designsys.theme.LocalPlazaFontScale
@@ -1324,7 +1324,9 @@ internal fun ProbeErrorBanner(
                     }
                 }
             }
-        } else null,
+        } else {
+            null
+        },
     )
 }
 

@@ -4,9 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import io.github.nodyssey.data.probe.ProbeError
 import io.github.nodyssey.data.probe.ProbeAuthInput
 import io.github.nodyssey.data.probe.ProbeAuthMode
+import io.github.nodyssey.data.probe.ProbeError
 import io.github.nodyssey.data.probe.ProbeException
 import io.github.nodyssey.data.probe.ProbeHistory
 import io.github.nodyssey.data.probe.ProbeHistoryKind

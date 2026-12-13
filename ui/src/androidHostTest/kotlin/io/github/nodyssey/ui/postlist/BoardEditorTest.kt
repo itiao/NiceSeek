@@ -1,5 +1,7 @@
 package io.github.nodyssey.ui.postlist
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -8,8 +10,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import io.github.nodyssey.data.Board
+import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.plaza.designsys.theme.PlazaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,7 +114,7 @@ class BoardEditorTest {
         lastParked = null
         composeRule.onRoot().performTouchInput {
             down(from)
-            advanceEventTime(8)
+            advanceEventTime(600)
             repeat(8) { step ->
                 moveTo(from + (onto - from) * ((step + 1) / 8f))
                 advanceEventTime(8)
@@ -122,6 +126,112 @@ class BoardEditorTest {
         assertEquals(listOf("trade", "daily", "tech"), lastOrder)
         assertEquals(setOf("tech"), lastParked)
     }
+
+    @Test
+    fun `compact scrolling editor keeps a cross-row drag and does not jump after parking`() {
+        val active = listOf(Board(null, "综合", null)) + (1..60).map { board(it) }
+        setCompactBoards(active, emptyList())
+        composeRule.onNodeWithContentDescription("全部版块").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("板块 1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        val from = composeRule.onNodeWithContentDescription("板块 2").fetchSemanticsNode().boundsInRoot.center
+        val onto = composeRule.onNodeWithContentDescription("板块 8").fetchSemanticsNode().boundsInRoot.center
+        composeRule.onRoot().performTouchInput {
+            down(from)
+            advanceEventTime(600)
+            repeat(8) { step ->
+                moveTo(from + (onto - from) * ((step + 1) / 8f))
+                advanceEventTime(8)
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val order = requireNotNull(lastOrder) { "no reorder; from=$from onto=$onto root=$rootBounds" }
+        assertTrue(order.indexOf("board-2") > order.indexOf("board-8"))
+
+        composeRule.onNodeWithContentDescription("板块 2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("首页版块").assertIsDisplayed()
+        assertEquals(setOf("board-2"), lastParked)
+    }
+
+    @Test
+    fun `parking and restoring a board keeps compact editor rows evenly spaced`() {
+        val boardNumbers = (1..15).toList()
+        val active = listOf(Board(null, "综合", null)) + boardNumbers.map(::board)
+        setCompactBoards(active, emptyList())
+        composeRule.onNodeWithContentDescription("全部版块").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("板块 1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        val anchorTopBefore = boardTop(1)
+        composeRule.onNodeWithContentDescription("板块 3").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("board-3"), lastParked)
+        assertEquals(anchorTopBefore, boardTop(1), 0.5f)
+        assertEvenRowSpacing(boardNumbers.filterNot { it == 3 })
+
+        composeRule.onNodeWithContentDescription("板块 3, 已移出首页").performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptySet<String>(), lastParked)
+        assertEquals(anchorTopBefore, boardTop(1), 0.5f)
+        assertEvenRowSpacing(boardNumbers)
+    }
+
+    private fun boardTop(number: Int): Float =
+        composeRule
+            .onNodeWithContentDescription("板块 $number")
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .top
+
+    private fun assertEvenRowSpacing(boardNumbers: List<Int>) {
+        val rowTops =
+            boardNumbers
+                .map { number ->
+                    composeRule
+                        .onNodeWithContentDescription("板块 $number")
+                        .fetchSemanticsNode()
+                        .boundsInRoot
+                        .top
+                }
+                .distinct()
+                .sorted()
+        val rowGaps = rowTops.zipWithNext { first, second -> second - first }
+        assertTrue("expected multiple rows", rowGaps.size >= 2)
+        val expectedGap = rowGaps.first()
+        assertTrue("row tops should have a constant pitch: $rowTops", rowGaps.all { kotlin.math.abs(it - expectedGap) < 1.5f })
+    }
+
+    private fun setCompactBoards(
+        active: List<Board>,
+        parked: List<Board>,
+    ) {
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    BoardStrip(
+                        boards = active,
+                        parkedBoards = parked,
+                        selectedSlug = null,
+                        highlightedSlug = null,
+                        onBoardClick = {},
+                        onArrangementChange = { order, parkedSlugs ->
+                            lastOrder = order
+                            lastParked = parkedSlugs
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun board(number: Int) = Board("board-$number", "板块 $number", null)
 
     private companion object {
         val BOARDS =

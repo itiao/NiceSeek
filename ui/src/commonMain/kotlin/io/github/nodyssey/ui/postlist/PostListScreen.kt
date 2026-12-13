@@ -96,7 +96,6 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
-import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.Site
@@ -171,8 +170,8 @@ import io.github.nodyssey.ui.settings.rememberSiteSwitch
 import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.AdaptiveGlassButton
-import io.github.plaza.designsys.component.AdaptivePullToRefreshIndicator
 import io.github.plaza.designsys.component.AdaptivePullToRefreshBox
+import io.github.plaza.designsys.component.AdaptivePullToRefreshIndicator
 import io.github.plaza.designsys.component.AppendSpinner
 import io.github.plaza.designsys.component.AvatarShape
 import io.github.plaza.designsys.component.GlassAction
@@ -186,22 +185,23 @@ import io.github.plaza.designsys.component.PlazaFabHeight
 import io.github.plaza.designsys.component.PlazaIcon
 import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.PlazaSnackbarHost
+import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.component.PrefetchAvatars
 import io.github.plaza.designsys.component.SkeletonBar
 import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.component.rememberPlatformHaptics
-import io.github.plaza.designsys.theme.GlassSurfaceStyle
 import io.github.plaza.designsys.theme.FloatingCapsuleShape
+import io.github.plaza.designsys.theme.GlassSurfaceStyle
 import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
 import io.github.plaza.designsys.theme.LocalPlazaDarkTheme
 import io.github.plaza.designsys.theme.LocalPlazaLayers
-import io.github.plaza.designsys.theme.glassChromeSurface
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Sizes
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.cardBorder
 import io.github.plaza.designsys.theme.cardBorderStroke
 import io.github.plaza.designsys.theme.cardShadow
+import io.github.plaza.designsys.theme.glassChromeSurface
 import io.github.plaza.designsys.theme.liquidGlassBackdropSource
 import io.github.plaza.designsys.theme.rememberLiquidGlassBackdrop
 import kotlinx.coroutines.delay
@@ -790,11 +790,11 @@ fun PostListScreen(
                                     // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
                                     // is null, so only a page that does not exist falls back to the selection.
                                     highlightedSlug =
-                                        if (pagerState.targetPage in currentState.boards.indices) {
-                                            currentState.boards[pagerState.targetPage].slug
-                                        } else {
-                                            currentState.categorySlug
-                                        },
+                                    if (pagerState.targetPage in currentState.boards.indices) {
+                                        currentState.boards[pagerState.targetPage].slug
+                                    } else {
+                                        currentState.categorySlug
+                                    },
                                     onBoardClick = onBoardClick,
                                     onArrangementChange = onArrangementChange,
                                     sort = currentState.sort,
@@ -1007,14 +1007,17 @@ private fun BoardFeed(
                 mediatorRefreshInProgress = true
                 mediatorRefreshCompleted = false
             }
+
             is LoadState.NotLoading -> if (mediatorRefreshInProgress) {
                 mediatorRefreshInProgress = false
                 mediatorRefreshCompleted = true
             }
+
             is LoadState.Error -> {
                 mediatorRefreshInProgress = false
                 mediatorRefreshCompleted = false
             }
+
             null -> Unit
         }
     }
@@ -1038,8 +1041,10 @@ private fun BoardFeed(
     }
     val showSkeleton =
         posts.itemCount == 0 &&
-            (refreshState is LoadState.Loading ||
-                (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error))
+            (
+                refreshState is LoadState.Loading ||
+                    (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error)
+                )
     // 综合 is the front page rather than a board, so it is the one place "read something else"
     // cannot point at.
     val elsewhere = onBrowseElsewhere.takeIf { board.slug != null }

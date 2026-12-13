@@ -75,6 +75,7 @@ interface AppContainer {
     val lotteryRepository: LotteryRepository? get() = null
     val vpsCalculatorRepository: VpsCalculatorRepository? get() = null
     val probeRepository: ProbeRepository? get() = null
+
     /** Platform support for the user-assisted, origin-scoped probe challenge flow. */
     val supportsProbeChallenge: Boolean get() = false
 

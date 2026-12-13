@@ -71,11 +71,9 @@ import io.github.nodyssey.ui.resources.probe_connections
 import io.github.nodyssey.ui.resources.probe_cores
 import io.github.nodyssey.ui.resources.probe_detail_offline_banner
 import io.github.nodyssey.ui.resources.probe_detail_stale_banner
-import io.github.nodyssey.ui.resources.probe_detail_unknown_banner
-import io.github.nodyssey.ui.resources.probe_plan_return_routes
-import io.github.nodyssey.ui.resources.probe_plan_bandwidth
-import io.github.nodyssey.ui.resources.probe_detail_suspected_blocked_high_banner
 import io.github.nodyssey.ui.resources.probe_detail_suspected_blocked_banner
+import io.github.nodyssey.ui.resources.probe_detail_suspected_blocked_high_banner
+import io.github.nodyssey.ui.resources.probe_detail_unknown_banner
 import io.github.nodyssey.ui.resources.probe_disk
 import io.github.nodyssey.ui.resources.probe_error_storage
 import io.github.nodyssey.ui.resources.probe_last_sample
@@ -89,11 +87,13 @@ import io.github.nodyssey.ui.resources.probe_memory
 import io.github.nodyssey.ui.resources.probe_net_total
 import io.github.nodyssey.ui.resources.probe_network
 import io.github.nodyssey.ui.resources.probe_node_missing
+import io.github.nodyssey.ui.resources.probe_plan_bandwidth
 import io.github.nodyssey.ui.resources.probe_plan_cpu_model
 import io.github.nodyssey.ui.resources.probe_plan_expiry
 import io.github.nodyssey.ui.resources.probe_plan_os
 import io.github.nodyssey.ui.resources.probe_plan_price
 import io.github.nodyssey.ui.resources.probe_plan_remark
+import io.github.nodyssey.ui.resources.probe_plan_return_routes
 import io.github.nodyssey.ui.resources.probe_plan_section
 import io.github.nodyssey.ui.resources.probe_plan_tags
 import io.github.nodyssey.ui.resources.probe_plan_traffic_exceeded
@@ -129,7 +129,6 @@ import io.github.plaza.designsys.theme.LocalPlazaExtraColors
 import io.github.plaza.designsys.theme.LocalPlazaFontScale
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
-import io.github.plaza.designsys.theme.LocalPlazaExtraColors
 import io.github.plaza.designsys.theme.StatusShapes
 import io.github.plaza.designsys.theme.TABULAR_FIGURES
 import kotlinx.coroutines.launch
@@ -488,8 +487,11 @@ private fun ProbeSuspectedBlockedBanner(highConfidence: Boolean) {
     val extra = LocalPlazaExtraColors.current
     InlineBanner(
         text = stringResource(
-            if (highConfidence) Res.string.probe_detail_suspected_blocked_high_banner
-            else Res.string.probe_detail_suspected_blocked_banner,
+            if (highConfidence) {
+                Res.string.probe_detail_suspected_blocked_high_banner
+            } else {
+                Res.string.probe_detail_suspected_blocked_banner
+            },
         ),
         icon = Icons.Default.Warning,
         containerColor = if (highConfidence) scheme.errorContainer else extra.warningContainer,
