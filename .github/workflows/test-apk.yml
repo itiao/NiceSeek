@@ -113,8 +113,11 @@ jobs:
             echo "::error::APK ABI set '${abis[*]}' must be exactly '${expected_abis[*]}'." >&2
             exit 1
           fi
-          sha256sum "$apk" > "$RUNNER_TEMP/NiceSeek-v1.4.2-test.apk.sha256"
           cp "$apk" "$RUNNER_TEMP/NiceSeek-v1.4.2-test.apk"
+          (
+            cd "$RUNNER_TEMP"
+            sha256sum NiceSeek-v1.4.2-test.apk > NiceSeek-v1.4.2-test.apk.sha256
+          )
           echo 'APK identity, production signature, version, non-debuggable status and ARM ABIs verified.'
 
       - name: Upload installable test APK (no GitHub Release)

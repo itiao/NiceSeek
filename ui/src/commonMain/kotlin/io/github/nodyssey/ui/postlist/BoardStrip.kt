@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -663,36 +665,51 @@ private fun ExpandedBoards(
                 if (editing) {
                     Modifier.pointerInput(Unit) {
                         var lastSent: List<BoardSlot>? = null
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { start ->
-                                pointer = start
-                                releasingKey = null
-                                lastSent = null
-                                val slot =
-                                    currentSlots.firstOrNull { slotBounds[it.key]?.contains(start) == true }
-                                // Locked 综合 stays first. It is still perfectly tappable; it is just
-                                // not draggable. (The parked boards are not in this flow at all.)
-                                draggedKey = slot?.takeIf { !it.locked && !it.parked }?.key
-                                dragActiveChange(draggedKey != null)
-                                grabWithinPill =
-                                    draggedKey?.let { key -> start - (slotBounds[key]?.center ?: start) }
-                                        ?: Offset.Zero
-                            },
-                            onDrag = { change, delta ->
-                                if (draggedKey == null) return@detectDragGesturesAfterLongPress
+                        val onDragStart: (Offset) -> Unit = { start ->
+                            pointer = start
+                            releasingKey = null
+                            lastSent = null
+                            val slot =
+                                currentSlots.firstOrNull { slotBounds[it.key]?.contains(start) == true }
+                            // Locked 综合 stays first. It is still perfectly tappable; it is just
+                            // not draggable. (The parked boards are not in this flow at all.)
+                            draggedKey = slot?.takeIf { !it.locked && !it.parked }?.key
+                            dragActiveChange(draggedKey != null)
+                            grabWithinPill =
+                                draggedKey?.let { key -> start - (slotBounds[key]?.center ?: start) }
+                                    ?: Offset.Zero
+                        }
+                        val onDrag: (PointerInputChange, Offset) -> Unit = { change, delta ->
+                            val key = draggedKey
+                            if (key != null) {
                                 change.consume()
                                 pointer += delta
-                                val moved = currentSlots.reorderedFor(draggedKey, pointer, slotBounds)
+                                val moved = currentSlots.reorderedFor(key, pointer, slotBounds)
                                 // Several moves can land before the strip recomposes, and each would
                                 // work out the same swap again from the same frame's list.
                                 if (moved != null && moved != lastSent) {
                                     lastSent = moved
                                     reorder(moved)
                                 }
-                            },
-                            onDragEnd = ::release,
-                            onDragCancel = ::release,
-                        )
+                            }
+                        }
+                        if (compactAndroidEditor) {
+                            // The compact editor shares a vertically scrolling parent. Long press
+                            // lets a cross-row reorder win instead of being claimed as a scroll.
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = onDragStart,
+                                onDrag = onDrag,
+                                onDragEnd = ::release,
+                                onDragCancel = ::release,
+                            )
+                        } else {
+                            detectDragGestures(
+                                onDragStart = onDragStart,
+                                onDrag = onDrag,
+                                onDragEnd = ::release,
+                                onDragCancel = ::release,
+                            )
+                        }
                     }
                 } else {
                     Modifier
