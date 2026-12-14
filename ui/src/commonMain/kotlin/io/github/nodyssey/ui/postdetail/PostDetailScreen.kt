@@ -261,6 +261,8 @@ import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.component.liquidGlassInteractive
 import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.component.rememberPlatformHaptics
+import io.github.plaza.designsys.component.rememberReadingFlingBehavior
+import io.github.plaza.designsys.richtext.LocalDeferBlockImages
 import io.github.plaza.designsys.richtext.LocalRichTextAppearance
 import io.github.plaza.designsys.richtext.RichTextAppearance
 import io.github.plaza.designsys.theme.FloatingCapsuleShape
@@ -925,6 +927,9 @@ fun PostDetailScreen(
                                 // each floor adds its own number on top. See [LocalReportOrigin].
                                 CompositionLocalProvider(
                                     LocalReportOrigin provides ReportOrigin(state.postId, state.title),
+                                    // Only the scrolling reading list defers offscreen body images.
+                                    // Share capture and static previews are siblings outside this scope.
+                                    LocalDeferBlockImages provides true,
                                     // 1a: a long press on a picture in any floor opens the sheet above.
                                     LocalImageActions provides imageActions.open,
                                 ) {
@@ -1508,6 +1513,7 @@ private fun ThreadList(
         // `PostListScreen`.
         overscrollEffect = null,
         state = listState,
+        flingBehavior = rememberReadingFlingBehavior(),
         contentPadding =
         if (original) {
             // The official page's own 8dp gutter; each floor adds its 10dp inset inside it.

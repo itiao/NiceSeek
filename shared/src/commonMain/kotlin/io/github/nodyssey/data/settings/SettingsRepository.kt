@@ -122,6 +122,9 @@ class SettingsRepository(
                 displayDensity = preferences[KEY_DISPLAY_DENSITY]
                     ?.let { runCatching { DisplayDensity.valueOf(it) }.getOrNull() }
                     ?: DisplayDensity.STANDARD,
+                scrollDamping = preferences[KEY_SCROLL_DAMPING]
+                    ?.let { runCatching { ScrollDamping.valueOf(it) }.getOrNull() }
+                    ?: ScrollDamping.MODERATE,
                 stickerUniformSize = preferences[KEY_STICKER_UNIFORM_SIZE] ?: true,
                 stickerSize = (preferences[KEY_STICKER_SIZE] ?: DEFAULT_STICKER_SIZE_SP)
                     .coerceIn(MIN_STICKER_SIZE_SP, MAX_STICKER_SIZE_SP),
@@ -313,6 +316,8 @@ class SettingsRepository(
 
     /** 信息流密度; stored by enum name so future additions remain backwards compatible. */
     suspend fun setDisplayDensity(density: DisplayDensity) = edit { it[KEY_DISPLAY_DENSITY] = density.name }
+
+    suspend fun setScrollDamping(damping: ScrollDamping) = edit { it[KEY_SCROLL_DAMPING] = damping.name }
 
     /**
      * 表情统一缩限. On — the default, and what every build before this one did — every inline sticker
@@ -771,6 +776,7 @@ class SettingsRepository(
         private val KEY_DISPLAY_REFRESH_RATE = intPreferencesKey("display_refresh_rate")
         private val KEY_PAD_LAYOUT_MODE = stringPreferencesKey("pad_layout_mode")
         private val KEY_DISPLAY_DENSITY = stringPreferencesKey("display_density")
+        private val KEY_SCROLL_DAMPING = stringPreferencesKey("scroll_damping")
 
         /** Zero releases the window's refresh-rate preference to the OS. */
         val DISPLAY_REFRESH_RATE_CHOICES = listOf(0, 60, 90, 120, 144, 165)
@@ -914,6 +920,9 @@ class SettingsRepository(
 /** Which composer's formatting strip a stored arrangement belongs to. */
 enum class ComposerSurface { POST, REPLY, MESSAGE }
 
+/** Stored by name; constants may be added but never renamed. */
+enum class ScrollDamping { STANDARD, MODERATE, STRONG }
+
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /**
@@ -1019,6 +1028,8 @@ data class UserSettings(
     val padLayoutMode: PadLayoutMode = PadLayoutMode.SPLIT,
     /** Overall density of feed post cards; standard remains the layout for existing installations. */
     val displayDensity: DisplayDensity = DisplayDensity.STANDARD,
+    /** Android reading-list fling friction; ignored on other platforms. */
+    val scrollDamping: ScrollDamping = ScrollDamping.MODERATE,
     /**
      * 表情统一缩限. True — the default — draws every inline sticker in the same [stickerSize] square,
      * which at its smallest is the 20sp box that keeps a sticker inside a line of body text. False

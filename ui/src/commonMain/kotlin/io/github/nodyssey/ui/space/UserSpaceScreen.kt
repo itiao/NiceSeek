@@ -143,6 +143,7 @@ import io.github.plaza.designsys.component.TonalTag
 import io.github.plaza.designsys.component.TopBarAction
 import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.component.rememberClipboardCopy
+import io.github.plaza.designsys.component.rememberReadingFlingBehavior
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Sizes
@@ -308,7 +309,7 @@ fun UserSpaceScreen(
                 .readableWidth(),
         ) {
             val pagerHeight = maxHeight - with(LocalDensity.current) { tabsHeightPx.toDp() }
-            Column(Modifier.fillMaxSize().verticalScroll(outerScroll)) {
+            Column(Modifier.fillMaxSize().verticalScroll(outerScroll, flingBehavior = rememberReadingFlingBehavior())) {
                 Box(Modifier.padding(start = LayerPageGutter, end = LayerPageGutter, bottom = LayerCardGap)) {
                     SpaceHeader(state = state, onMessage = onMessage, onToggleFollow = onToggleFollow)
                 }
@@ -670,6 +671,7 @@ private fun SpaceTabPage(
     val collectionItems = if (tab == SpaceTab.COLLECTIONS) collections.collectAsLazyPagingItems() else null
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        flingBehavior = rememberReadingFlingBehavior(),
         contentPadding =
         PaddingValues(start = LayerPageGutter, end = LayerPageGutter, top = LayerCardGap, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(LayerCardGap),

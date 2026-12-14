@@ -51,6 +51,9 @@ class NativeSheetLocalsTest {
             "LocalInGroupCard" to "set by a grouped card around its own rows",
             "LocalLiquidGlassTabScale" to "set by LiquidGlassBottomTabs around its own tab row",
             "LocalRichLinkLongClick" to "set by each RichContent around its own text",
+            // Android-only scrolling behavior; iOS retains eager images and its native fling behavior.
+            "LocalDeferBlockImages" to "Android-only visible-first image loading; iOS remains eager",
+            "LocalReadingFlingBehavior" to "Android-only reader friction; iOS retains native fling",
         )
 
     @Test

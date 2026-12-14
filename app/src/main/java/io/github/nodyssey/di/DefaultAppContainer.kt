@@ -1,6 +1,8 @@
 package io.github.nodyssey.di
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.core.app.NotificationManagerCompat
 import coil3.SingletonImageLoader
 import io.github.nodyssey.core.ActiveSite
@@ -15,6 +17,7 @@ import io.github.nodyssey.core.net.DynamicSignTransport
 import io.github.nodyssey.core.net.LiveProxyConfig
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.nodyssey.core.net.SiteTransportLifetime
+import io.github.nodyssey.core.net.SmartRoute
 import io.github.nodyssey.core.net.WebViewChallengeSolver
 import io.github.nodyssey.core.net.WebViewDohRoute
 import io.github.nodyssey.core.net.dnsOverHttpsResolvers
@@ -403,6 +406,12 @@ class DefaultAppContainer(
     private fun isDohPausedForProxy(): Boolean =
         externalProxy.refresh() || liveProxyConfig.value.let { it.enabled && it.isUsable }
 
+    private fun isVpnActive(): Boolean {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
+
     /**
      * The client 加密 DNS's own queries travel on, and the one client in the graph that must not use
      * [appDns].
@@ -441,6 +450,19 @@ class DefaultAppContainer(
      * something different on every screen — the same argument `ProxyScope.EVERYTHING` is the default
      * for, minus the reason to opt out of it, since resolving a name costs nothing wherever it goes.
      */
+    private val smartRoute by lazy {
+        if (site != Site.NODESEEK) return@lazy null
+        val freshResolverClient = dohClient.newBuilder().cache(null).callTimeout(4, TimeUnit.SECONDS).build()
+        SmartRoute(
+            scope = appScope,
+            preferences = appContext.getSharedPreferences("niceseek-smart-route", Context.MODE_PRIVATE),
+            clock = clock,
+            network = { appContext.getSystemService(ConnectivityManager::class.java)?.activeNetwork?.networkHandle },
+            resolver = dnsOverHttpsResolvers { freshResolverClient },
+            directRouteAllowed = { !isDohPausedForProxy() && !isVpnActive() },
+        )
+    }
+
     private val appDns: AppDns by lazy {
         // Start the policy even when the first network request precedes opening DNS settings.
         dohPolicy
@@ -453,6 +475,8 @@ class DefaultAppContainer(
             onResolverChanged = connectionPool::evictAll,
             clock = clock,
             proxyActive = ::isDohPausedForProxy,
+            smartRoute = smartRoute,
+            smartRouteAllowed = { !isDohPausedForProxy() && !isVpnActive() },
         )
     }
 
@@ -538,6 +562,7 @@ class DefaultAppContainer(
             .connectionPool(connectionPool)
             // 加密 DNS, or the platform resolver while it is off — see [AppDns].
             .dns(appDns)
+            .apply { smartRoute?.let { eventListenerFactory(it) } }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             // A ProxySelector, not `.proxy(Proxy)`: consulted on every call rather than baked in once,

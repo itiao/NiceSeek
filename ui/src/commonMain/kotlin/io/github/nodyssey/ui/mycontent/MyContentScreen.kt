@@ -57,6 +57,7 @@ import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.component.StatusAction
 import io.github.plaza.designsys.component.StatusView
 import io.github.plaza.designsys.component.rememberOneHandAppBarState
+import io.github.plaza.designsys.component.rememberReadingFlingBehavior
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
 import io.github.plaza.designsys.theme.readableWidth
@@ -247,6 +248,7 @@ private fun <T : Any> MyContentList(
     // is its own `LayerCard`, so the list is spaced rather than ruled.
     LazyColumn(
         state = listState,
+        flingBehavior = rememberReadingFlingBehavior(),
         contentPadding = PaddingValues(start = LayerPageGutter, end = LayerPageGutter, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(LayerCardGap),
     ) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -115,6 +116,7 @@ import io.github.plaza.designsys.image.ImageLoadFailure
 import io.github.plaza.designsys.image.ImagesDeferredException
 import io.github.plaza.designsys.image.allowMeteredImage
 import io.github.plaza.designsys.image.diagnoseImageFailure
+import io.github.plaza.designsys.image.platformDefersBlockImages
 import io.github.plaza.designsys.resources.Res
 import io.github.plaza.designsys.resources.richtext_action_copy
 import io.github.plaza.designsys.resources.richtext_action_open_in_browser
@@ -152,6 +154,20 @@ import coil3.size.Size as CoilSize
  * tap-only.
  */
 val LocalImageLongPress = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** Only scrolling readers opt in; previews and other static content remain eager by default. */
+val LocalDeferBlockImages = staticCompositionLocalOf { false }
+
+/** Observe until the first visible pixel, then stop so a still-composed revisit cannot restart loading. */
+@Composable
+internal fun Modifier.deferImageUntilVisible(url: String): Modifier? {
+    if (!platformDefersBlockImages || !LocalDeferBlockImages.current) return null
+    var seen by remember(url) { mutableStateOf(false) }
+    if (seen) return null
+    return onVisibilityChanged(minFractionVisible = 0f) { visible ->
+        if (visible) seen = true
+    }
+}
 
 /** Optional typography for secondary rich content; the parsed markup and link actions stay intact. */
 @Immutable
@@ -720,6 +736,11 @@ private fun BlockImage(
     onLinkClick: (String) -> Unit,
 ) {
     var naturalSize by remember(node.url) { mutableStateOf(NaturalImageSizes[node.url]) }
+    val deferred = Modifier.deferImageUntilVisible(node.url)
+    if (deferred != null && naturalSize == null) {
+        Spacer(deferred.fillMaxWidth().height(INLINE_IMAGE_LOADING_HEIGHT))
+        return
+    }
     var allowMetered by remember(node.url) { mutableStateOf(false) }
     var retryToken by remember(node.url) { mutableIntStateOf(0) }
     var phase by remember(node.url, allowMetered, retryToken) {
@@ -765,6 +786,10 @@ private fun BlockImage(
         // the image will take, so nothing below it moves when it arrives; a first-ever load has
         // nothing to go on and falls back to a spinner-sized band.
         val pendingHeight = displayHeight?.coerceAtMost(Sizes.maxInlineImageHeight) ?: INLINE_IMAGE_LOADING_HEIGHT
+        if (deferred != null) {
+            Spacer(deferred.width(displayWidth).height(pendingHeight))
+            return@BoxWithConstraints
+        }
         val density = LocalDensity.current
         val request =
             remember(node.url, allowMetered, retryToken, natural, displayWidth, density) {

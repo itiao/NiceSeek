@@ -255,7 +255,7 @@ open class NodysseyApp :
                 //
                 // [CompatSvgParser] rather than the stock parser: the 测评 reports are SVG too, and
                 // they use CSS units and text properties the underlying AndroidSVG never implemented.
-                add(SvgDecoder.Factory(parser = CompatSvgParser()))
+                add(SvgDecoder.Factory(parser = CompatSvgParser(), renderToBitmap = false))
                 // AVIF on the phones that cannot decode it themselves — a run of Huawei models ship
                 // no AV1 decoder, and every AVIF attachment on them is 图片加载失败 and nothing else.
                 // Ahead of the decoders below and of Coil's own because a factory only gets its turn

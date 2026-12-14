@@ -1,11 +1,20 @@
 package io.github.nodyssey.platform
 
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.Typeface
+import coil3.Image
+import coil3.annotation.ExperimentalCoilApi
+import coil3.request.Options
 import coil3.svg.Svg
+import coil3.svg.css
+import com.caverock.androidsvg.RenderOptions
+import com.caverock.androidsvg.SVG
 import okio.Buffer
 import okio.BufferedSource
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Teaches Coil's SVG decoder the three things AndroidSVG never learned, by rewriting the document
@@ -41,8 +50,9 @@ import java.util.Locale
  * and is where the reasoning per rule lives; this class only measures the font it will be drawn in
  * and hands the result to the real parser.
  */
+@OptIn(ExperimentalCoilApi::class)
 class CompatSvgParser(
-    private val delegate: Svg.Parser = Svg.Parser.DEFAULT,
+    private val delegate: Svg.Parser = VectorSvgParser,
 ) : Svg.Parser {
     override fun parse(source: BufferedSource): Svg {
         val bytes = source.readByteString()
@@ -105,6 +115,68 @@ class CompatSvgParser(
     }
 }
 
+/** Parse SVG to a bounded vector Picture rather than Coil's fixed-size bitmap image. */
+@OptIn(ExperimentalCoilApi::class)
+private object VectorSvgParser : Svg.Parser {
+    override fun parse(source: BufferedSource): Svg = VectorSvg(SVG.getFromInputStream(source.inputStream()))
+}
+
+@OptIn(ExperimentalCoilApi::class)
+private class VectorSvg(private val svg: SVG) : Svg {
+    // Coil changes the document's dimensions to 100% during decoding; retain original intrinsic
+    // geometry so the resulting image is independent of the first requested size.
+    private val declaredWidth = svg.documentWidth
+    private val declaredHeight = svg.documentHeight
+    private val declaredViewBox = svg.documentViewBox
+    private var renderOptions: RenderOptions? = null
+
+    override var viewBox: Svg.ViewBox?
+        get() = svg.documentViewBox?.let { Svg.ViewBox(it.left, it.top, it.right, it.bottom) }
+        set(value) {
+            if (value == null) throw UnsupportedOperationException()
+            svg.setDocumentViewBox(value.left, value.top, value.right - value.left, value.bottom - value.top)
+        }
+    override val width: Float get() = svg.documentWidth
+    override val height: Float get() = svg.documentHeight
+    override fun width(value: String) {
+        svg.setDocumentWidth(value)
+    }
+    override fun height(value: String) {
+        svg.setDocumentHeight(value)
+    }
+    override fun options(options: Options) {
+        options.css?.let { renderOptions = RenderOptions().css(it) }
+    }
+    override fun asImage(width: Int, height: Int): Image {
+        val (intrinsicWidth, intrinsicHeight) = intrinsicDimensions(width, height)
+        val picture = svg.renderToPicture(intrinsicWidth, intrinsicHeight, renderOptions)
+        return VectorSvgImage(picture, intrinsicWidth, intrinsicHeight)
+    }
+    private fun intrinsicDimensions(fallbackWidth: Int, fallbackHeight: Int): Pair<Int, Int> {
+        if (declaredWidth > 0f && declaredHeight > 0f) {
+            return declaredWidth.roundToInt().coerceAtLeast(1) to declaredHeight.roundToInt().coerceAtLeast(1)
+        }
+        if (declaredViewBox != null && !declaredViewBox.isEmpty) {
+            return declaredViewBox.width().roundToInt().coerceAtLeast(1) to declaredViewBox.height().roundToInt().coerceAtLeast(1)
+        }
+        return fallbackWidth.coerceAtLeast(1) to fallbackHeight.coerceAtLeast(1)
+    }
+}
+
+/** Coil image backed by an immutable Skia vector display list; no intermediate bitmap is created. */
+@OptIn(ExperimentalCoilApi::class)
+private class VectorSvgImage(
+    private val picture: Picture,
+    override val width: Int,
+    override val height: Int,
+) : Image {
+    override val size: Long = 2048L
+    override val shareable: Boolean = true
+    override fun draw(canvas: Canvas) {
+        canvas.drawPicture(picture)
+    }
+}
+
 /** What the rewrite needs to know about the font the document will be drawn in. */
 internal interface SvgTextMetrics {
     /** The advance of `0`, in em — CSS's definition of `1ch`. */
@@ -159,9 +231,47 @@ internal fun rewriteForAndroidSvg(svg: String, metrics: SvgTextMetrics): String?
     if (CENTRAL_BASELINE.containsMatchIn(out)) {
         out = TEXT_WITHOUT_DY.replace(out) { """<text dy="${metrics.centralBaselineDyEm.svgNumber()}em"""" }
     }
+    // AndroidSVG 1.4 ignores `textLength` / `lengthAdjust`. Reports use textLength to keep
+    // glyph runs aligned with adjacent terminal-cell backgrounds, so emulate the requested span
+    // using the same font metrics already used for the NiceSeek width compatibility rewrite.
+    if (TEXT_LENGTH_ATTR.containsMatchIn(out)) {
+        out = applyTextLengthScaling(out, metrics, fontSizeForText(out))
+    }
 
     return out.takeIf { it != svg }
 }
+
+/** Resolve the document-wide font size with the same stylesheet font-size rule as root sizing. */
+private fun fontSizeForText(svg: String): Float =
+    CSS_FONT_SIZE.find(svg)?.groupValues?.get(1)?.toFloatOrNull() ?: DEFAULT_FONT_SIZE_PX
+
+/** Compensate for AndroidSVG's missing SVG textLength implementation without rasterising text. */
+private fun applyTextLengthScaling(svg: String, metrics: SvgTextMetrics, fontSizePx: Float): String =
+    TEXT_ELEMENT.replace(svg) { match ->
+        val attrs = match.groupValues[1]
+        val body = match.groupValues[2]
+        val target = TEXT_LENGTH_VALUE.find(attrs)?.groupValues?.get(1)?.toFloatOrNull()
+            ?: return@replace match.value
+        if (target <= 0f || TRANSFORM_ATTR.containsMatchIn(attrs) || NON_START_ANCHOR_ATTR.containsMatchIn(attrs)) {
+            return@replace match.value
+        }
+        val x = X_IN_PX.find(attrs)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+        val text = drawnText(body).replace(WHITESPACE_RUN, " ").trim()
+        if (text.isEmpty()) return@replace match.value
+        val localFontSize = FONT_SIZE_ATTR.find(attrs)?.groupValues?.get(1)?.toFloatOrNull() ?: fontSizePx
+        val measured = metrics.widthOf(text, localFontSize)
+        if (measured <= 0f) return@replace match.value
+        val scaleX = target / measured
+        if (scaleX !in MIN_TEXT_LENGTH_SCALE..MAX_TEXT_LENGTH_SCALE || kotlin.math.abs(scaleX - 1f) <= TEXT_LENGTH_TOLERANCE) {
+            return@replace match.value
+        }
+        val transform = if (x == 0f) {
+            """scale(${scaleX.svgNumber()},1)"""
+        } else {
+            """translate(${x.svgNumber()},0) scale(${scaleX.svgNumber()},1) translate(${(-x).svgNumber()},0)"""
+        }
+        """<text$attrs transform="$transform">$body</text>"""
+    }
 
 /** How far right the longest line reaches once drawn, in px. Lengths here are already in em. */
 private fun widestDrawnLine(svg: String, metrics: SvgTextMetrics, fontSizePx: Float): Float =
@@ -213,6 +323,16 @@ private val CENTRAL_BASELINE = Regex("""dominant-baseline\s*:\s*(central|middle)
 private val TEXT_WITHOUT_DY = Regex("""<text\b(?![^>]*\bdy=)""")
 private val TEXT_ELEMENT = Regex("""<text\b([^>]*)>(.*?)</text>""", RegexOption.DOT_MATCHES_ALL)
 private val X_IN_EM = Regex("""\bx="(-?[0-9.]+)em"""")
+private val X_IN_PX = Regex("""\bx="(-?[0-9.]+)(?:px)?"""")
+private val TEXT_LENGTH_ATTR = Regex("""\btextLength\s*=""")
+private val TEXT_LENGTH_VALUE = Regex("""\btextLength\s*=\s*["']([0-9.]+)(?:px)?["']""")
+private val FONT_SIZE_ATTR = Regex("""\bfont-size\s*=\s*["']([0-9.]+)px?["']""")
+private val TRANSFORM_ATTR = Regex("""\btransform\s*=""")
+private val NON_START_ANCHOR_ATTR = Regex("""\btext-anchor\s*=\s*["'](?:middle|end)["']""")
+private val WHITESPACE_RUN = Regex("\\s+")
+private const val MIN_TEXT_LENGTH_SCALE = 0.25f
+private const val MAX_TEXT_LENGTH_SCALE = 4f
+private const val TEXT_LENGTH_TOLERANCE = 0.002f
 
 /** CSS's initial `font-size`, used only when the document sets none of its own. */
 private const val DEFAULT_FONT_SIZE_PX = 16f

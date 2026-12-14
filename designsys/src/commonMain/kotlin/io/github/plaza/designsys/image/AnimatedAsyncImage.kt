@@ -9,6 +9,8 @@ import androidx.compose.ui.unit.IntSize
 import coil3.Image
 import coil3.compose.AsyncImagePainter
 
+internal expect val platformDefersBlockImages: Boolean
+
 @Composable
 expect fun AnimatedAsyncImage(
     model: Any?,

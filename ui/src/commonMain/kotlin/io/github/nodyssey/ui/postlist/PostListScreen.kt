@@ -190,6 +190,7 @@ import io.github.plaza.designsys.component.PrefetchAvatars
 import io.github.plaza.designsys.component.SkeletonBar
 import io.github.plaza.designsys.component.UserAvatar
 import io.github.plaza.designsys.component.rememberPlatformHaptics
+import io.github.plaza.designsys.component.rememberReadingFlingBehavior
 import io.github.plaza.designsys.theme.FloatingCapsuleShape
 import io.github.plaza.designsys.theme.GlassSurfaceStyle
 import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
@@ -1120,6 +1121,7 @@ private fun BoardFeed(
                     // who kept pulling got no refresh until the list had come to rest and they
                     // pulled again.
                     overscrollEffect = null,
+                    flingBehavior = rememberReadingFlingBehavior(),
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()

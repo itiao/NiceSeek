@@ -3,6 +3,8 @@ package io.github.nodyssey.ui.postdetail
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -40,6 +42,7 @@ import io.github.nodyssey.ui.composer.FloorReference
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import io.github.plaza.designsys.richtext.LocalDeferBlockImages
 import io.github.plaza.designsys.theme.PlazaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -66,6 +69,7 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         reactions: PostReactions? = null,
         floor: String? = null,
         blocked: Boolean = false,
+        nodes: List<RichNode> = listOf(RichNode.Paragraph(listOf(InlineNode.Text(text)))),
     ) = PostContent(
         commentId = text.hashCode().toLong(),
         floor = floor,
@@ -77,7 +81,7 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         createdAtText = "1分钟前",
         createdAtTitle = null,
         categoryTitle = null,
-        nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text(text)))),
+        nodes = nodes,
         reactions = reactions,
         isBlocked = blocked,
     )
@@ -97,6 +101,7 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         onReply: (FloorReference?) -> Unit = {},
         onReadingPositionChange: (Int, String?) -> Unit = { _, _ -> },
         onVisibleAuthorsChange: (Set<Long>) -> Unit = {},
+        voteContent: @Composable (Long) -> Unit = {},
         frostedGlass: Boolean = this.frostedGlass,
         restoredAndroidControls: Boolean = false,
     ) {
@@ -122,10 +127,26 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
                         onVerify = {},
                         onReact = onReact,
                         onCollect = onCollect,
+                        voteContent = voteContent,
                     )
                 }
             }
         }
+    }
+
+    @Test
+    fun `scrolling detail list opts into deferred block images`() {
+        setScreen(
+            PostDetailUiState(
+                title = "thread",
+                body = content("vote", nodes = listOf(RichNode.VotePlaceholder(voteId = 1))),
+            ),
+            voteContent = {
+                Text(if (LocalDeferBlockImages.current) "defer-enabled" else "defer-disabled")
+            },
+        )
+
+        composeRule.onNodeWithText("defer-enabled").assertExists()
     }
 
     /** What a feed row hands over, and what the thread then draws before the network answers. */

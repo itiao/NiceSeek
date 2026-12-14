@@ -159,6 +159,7 @@ import io.github.plaza.designsys.component.SectionLabel
 import io.github.plaza.designsys.component.TabLabel
 import io.github.plaza.designsys.component.UnderlineTabRow
 import io.github.plaza.designsys.component.rememberPlatformHaptics
+import io.github.plaza.designsys.component.rememberReadingFlingBehavior
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.PlazaTheme
 import io.github.plaza.designsys.theme.Spacing
@@ -820,6 +821,7 @@ private fun SearchResults(
                     // One item holding the whole group: see [UserResultGroup] for why one card.
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        flingBehavior = rememberReadingFlingBehavior(),
                         contentPadding = PaddingValues(horizontal = LayerPageGutter, vertical = Spacing.md),
                     ) {
                         item("users") {
@@ -900,6 +902,7 @@ private fun PostResults(
             state = listState,
             // No bounce under pull-to-refresh; see the feed's list in `PostListScreen`.
             overscrollEffect = null,
+            flingBehavior = rememberReadingFlingBehavior(),
             contentPadding = PaddingValues(start = LayerPageGutter, end = LayerPageGutter, bottom = Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {

@@ -1,7 +1,22 @@
 package io.github.nodyssey.platform
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import androidx.test.core.app.ApplicationProvider
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.SourceFetchResult
+import coil3.request.Options
+import coil3.size.Size
 import coil3.svg.Svg
+import coil3.svg.SvgDecoder
+import kotlinx.coroutines.test.runTest
 import okio.Buffer
+import okio.FileSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -11,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalCoilApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CompatSvgParserTest {
@@ -133,6 +149,51 @@ class CompatSvgParserTest {
         )
     }
 
+    @Test
+    fun `textLength scales glyph advance to the requested report width`() {
+        val rewritten =
+            rewriteForAndroidSvg(
+                """<svg width="200" height="40"><style>* { font-size: 10px; }</style>""" +
+                    """<text x="14" y="20" textLength="90" lengthAdjust="spacingAndGlyphs">##########</text></svg>""",
+                WideGlyphMetrics,
+            )
+        assertNotNull(rewritten)
+        assertTrue(
+            rewritten!!,
+            rewritten.contains("""transform="translate(14,0) scale(0.45,1) translate(-14,0)"""),
+        )
+    }
+
+    /** A vector decode keeps intrinsic geometry instead of baking the request size into a bitmap. */
+    @Test
+    fun `vector decoding preserves viewBox dimensions across request sizes`() = runTest {
+        val markup =
+            """<svg viewBox="0 0 200 100" width="100%" height="100%"><rect width="200" height="100" fill="#ff0000"/></svg>"""
+        val thumbnail = decodeVector(markup, Size(64, 64))
+        val large = decodeVector(markup, Size(1010, 2000))
+        assertTrue("Vector SVG should not be sampled", !thumbnail.isSampled)
+        assertTrue("Vector SVG should not become a bitmap", thumbnail.image !is BitmapImage)
+        assertEquals(200, thumbnail.image.width)
+        assertEquals(100, thumbnail.image.height)
+        assertEquals(200, large.image.width)
+        assertEquals(100, large.image.height)
+    }
+
+    @Test
+    fun `vector rendering stays within the viewport when drawn on a scaled canvas`() = runTest {
+        val markup =
+            """<svg viewBox="0 0 100 50"><rect width="50" height="50" fill="#ff0000"/>""" +
+                """<rect x="50" width="50" height="50" fill="#0000ff"/></svg>"""
+        val decoded = decodeVector(markup, Size.ORIGINAL)
+        val bitmap = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(2f, 2f)
+        decoded.image.draw(canvas)
+        assertEquals(Color.RED, bitmap.getPixel(50, 50))
+        assertEquals(Color.BLUE, bitmap.getPixel(150, 50))
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(300, 150))
+    }
+
     /** A font in which the grid is exactly a grid: every character one `ch` wide. */
     private object GridMetrics : SvgTextMetrics {
         override val chWidthEm = 0.6f
@@ -149,6 +210,21 @@ class CompatSvgParserTest {
         override fun widthOf(text: String, fontSizePx: Float) =
             text.sumOf { if (it == '#') 2.0 else chWidthEm.toDouble() }.toFloat() * fontSizePx
     }
+
+    private suspend fun decodeVector(markup: String, size: Size) =
+        requireNotNull(
+            SvgDecoder.Factory(parser = CompatSvgParser(), renderToBitmap = false)
+                .create(
+                    result =
+                    SourceFetchResult(
+                        source = ImageSource(source = Buffer().writeUtf8(markup), fileSystem = FileSystem.SYSTEM),
+                        mimeType = "image/svg+xml",
+                        dataSource = DataSource.MEMORY,
+                    ),
+                    options = Options(context = ApplicationProvider.getApplicationContext(), size = size),
+                    imageLoader = ImageLoader(ApplicationProvider.getApplicationContext()),
+                )?.decode(),
+        )
 
     private fun fixture(name: String): String =
         requireNotNull(javaClass.classLoader?.getResourceAsStream("fixtures/$name")) {
