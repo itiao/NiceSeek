@@ -257,44 +257,57 @@ fun PostListRoute(
             previewLoading = false
         }
     }
-    PostListScreen(
-        state = state,
-        // One stream per board, so the page sliding in beside the selected one has rows of its own.
-        postsFor = { slug -> viewModel.feed(slug).collectAsLazyPagingItems() },
-        feedStates = feedStates,
-        onPostClick = onPostClick,
-        onCreatePost = onCreatePost,
-        onSearch = onSearch,
-        onAccountClick = onAccountClick,
-        onBoardClick = viewModel::selectCategory,
-        onArrangementChange = viewModel::saveBoardArrangement,
-        onSortChange = viewModel::selectSort,
-        onGoToPage = viewModel::goToPage,
-        onFindPageRow = viewModel::rowIndexOfPage,
-        onSignInClick = onSignIn,
-        // Straight through: the address to open comes off the failure itself now. It used to be
-        // rebuilt here as "the list page the request used", which is right in principle and was
-        // wrong in fact — for 综合 that URL is `/`, the one path NodeSeek does not challenge, so
-        // 去验证 opened an ordinary home page and no pass was ever issued.
-        onRecoverInBrowser = onVerify,
-        modifier = modifier,
-        onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
-        reselectRequests = reselectRequests,
-        onPostPreview = { if (androidPreviewEnabled) previewPost = it },
+    val navigationBackdrop = LocalPostPreviewBackdrop.current
+    val previewBackdrop = rememberLiquidGlassBackdrop(
+        LocalPlazaLayers.current.page,
+        enabled = androidPreviewEnabled && previewPost != null && navigationBackdrop == null,
     )
-    if (androidPreviewEnabled) {
-        previewPost?.let { post ->
-            PostPreviewDialog(
-                post = post,
-                body = previewThread?.body,
-                loading = previewLoading,
-                loadFailed = previewLoadFailed,
-                onDismiss = { previewPost = null },
-                onOpenPost = {
-                    previewPost = null
-                    onPostClick(post)
-                },
+    Box(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().liquidGlassBackdropSource(previewBackdrop)) {
+            PostListScreen(
+                state = state,
+                // One stream per board, so the page sliding in beside the selected one has rows of its own.
+                postsFor = { slug -> viewModel.feed(slug).collectAsLazyPagingItems() },
+                feedStates = feedStates,
+                onPostClick = onPostClick,
+                onCreatePost = onCreatePost,
+                onSearch = onSearch,
+                onAccountClick = onAccountClick,
+                onBoardClick = viewModel::selectCategory,
+                onArrangementChange = viewModel::saveBoardArrangement,
+                onSortChange = viewModel::selectSort,
+                onGoToPage = viewModel::goToPage,
+                onFindPageRow = viewModel::rowIndexOfPage,
+                onSignInClick = onSignIn,
+                // Straight through: the address to open comes off the failure itself now. It used to be
+                // rebuilt here as "the list page the request used", which is right in principle and was
+                // wrong in fact — for 综合 that URL is `/`, the one path NodeSeek does not challenge, so
+                // 去验证 opened an ordinary home page and no pass was ever issued.
+                onRecoverInBrowser = onVerify,
+                modifier = Modifier.fillMaxSize(),
+                onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
+                reselectRequests = reselectRequests,
+                onPostPreview = { if (androidPreviewEnabled) previewPost = it },
             )
+        }
+        if (androidPreviewEnabled) {
+            previewPost?.let { post ->
+                CompositionLocalProvider(
+                    LocalPostPreviewBackdrop provides (navigationBackdrop ?: previewBackdrop),
+                ) {
+                    PostPreviewOverlay(
+                        post = post,
+                        body = previewThread?.body,
+                        loading = previewLoading,
+                        loadFailed = previewLoadFailed,
+                        onDismiss = { previewPost = null },
+                        onOpenPost = {
+                            previewPost = null
+                            onPostClick(post)
+                        },
+                    )
+                }
+            }
         }
     }
 }
