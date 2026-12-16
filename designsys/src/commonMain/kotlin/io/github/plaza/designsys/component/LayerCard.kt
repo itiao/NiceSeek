@@ -2,6 +2,8 @@ package io.github.plaza.designsys.component
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,9 +16,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.plaza.designsys.theme.LocalPlazaLayers
@@ -57,6 +67,8 @@ fun LayerCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Invoke the recognized long-click only after its pointer sequence is released. */
+    invokeLongClickOnRelease: Boolean = false,
     shape: Shape = LayerCardShape,
     contentPadding: PaddingValues = LayerCardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
@@ -86,8 +98,40 @@ fun LayerCard(
         )
     }
     if (onClick != null && onLongClick != null) {
+        val clickable =
+            if (invokeLongClickOnRelease) {
+                var longClickRecognized by remember { mutableStateOf(false) }
+                val latestOnLongClick = rememberUpdatedState(onLongClick)
+                shadowed
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            longClickRecognized = false
+                            var released = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    released = true
+                                    break
+                                }
+                                if (!change.pressed) break
+                            }
+                            if (released && longClickRecognized) {
+                                latestOnLongClick.value?.invoke()
+                            }
+                            longClickRecognized = false
+                        }
+                    }
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { longClickRecognized = true },
+                    )
+            } else {
+                shadowed.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            }
         Card(
-            modifier = shadowed.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            modifier = clickable,
             shape = shape,
             colors = colors,
             border = border,

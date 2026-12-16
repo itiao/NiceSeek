@@ -1120,8 +1120,7 @@ private fun BoardFeed(
                     (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error) ||
                     (
                         preserveEmptyFeedOnAndroidReattach &&
-                            mediatorRefreshState != null &&
-                            !mediatorEmptyFeedConfirmed &&
+                            (mediatorRefreshState == null || !mediatorEmptyFeedConfirmed) &&
                             mediatorRefreshState !is LoadState.Error &&
                             refreshState !is LoadState.Error
                         )
@@ -1159,7 +1158,7 @@ private fun BoardFeed(
 
         posts.itemCount == 0 &&
             refreshState is LoadState.NotLoading &&
-            (!preserveEmptyFeedOnAndroidReattach || mediatorRefreshState == null || mediatorEmptyFeedConfirmed) ->
+            (!preserveEmptyFeedOnAndroidReattach || mediatorEmptyFeedConfirmed) ->
             EmptyFeedState(
                 modifier = Modifier.padding(top = contentTopInset),
                 onBrowseElsewhere = elsewhere,
@@ -1941,6 +1940,7 @@ internal fun PostRow(
     LayerCard(
         onClick = onClick,
         onLongClick = onLongClick.takeIf { LocalRestoredAndroidControls.current },
+        invokeLongClickOnRelease = LocalRestoredAndroidControls.current,
         modifier = modifier.fillMaxWidth(),
         // 已读标记: the card's own fill, so the state is a block rather than one line of quieter text.
         containerColor = readMarkCardColor(post.isRead),
