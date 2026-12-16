@@ -184,6 +184,8 @@ class PostListScreenTest {
         onFindPageRow: suspend (Int) -> Int? = { null },
         feedStates: HomeFeedStates? = null,
         onSortChange: (FeedSort) -> Unit = {},
+        onPostClick: (FeedPost) -> Unit = {},
+        onPostPreview: (FeedPost) -> Unit = {},
         restoredAndroidControls: Boolean = false,
     ) {
         composeRule.setContent {
@@ -193,7 +195,8 @@ class PostListScreenTest {
                     refresh = refresh,
                     append = append,
                     state = state,
-                    onPostClick = {},
+                    onPostClick = onPostClick,
+                    onPostPreview = onPostPreview,
                     onBoardClick = onBoardClick,
                     onSortChange = onSortChange,
                     onRecoverInBrowser = onRecoverInBrowser,
@@ -214,6 +217,7 @@ class PostListScreenTest {
         state: PostListUiState,
         feedStates: HomeFeedStates? = null,
         onPostClick: (FeedPost) -> Unit,
+        onPostPreview: (FeedPost) -> Unit = {},
         onBoardClick: (String?) -> Unit,
         onSortChange: (FeedSort) -> Unit,
         onRecoverInBrowser: (String) -> Unit,
@@ -253,6 +257,7 @@ class PostListScreenTest {
                 postsFor = { feed.collectAsLazyPagingItems() },
                 feedStates = feedStates ?: rememberSaveable(saver = HomeFeedStates.Saver) { HomeFeedStates() },
                 onPostClick = onPostClick,
+                onPostPreview = onPostPreview,
                 onBoardClick = onBoardClick,
                 onSortChange = onSortChange,
                 onSignInClick = {},
@@ -335,6 +340,69 @@ class PostListScreenTest {
         assertEquals("A long press must not open the full thread", 0, postClicks)
         composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
+    fun `long press in the Android feed opens preview without opening the thread`() {
+        val post = feedPost(42, "feed long-press target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed long-press target").performTouchInput {
+            down(center)
+            advanceEventTime(2_000)
+            up()
+        }
+
+        assertEquals("The real feed row must forward long-press to preview", 42L, previewPostId)
+        assertEquals("A long press must not fall through to normal thread navigation", 0, postClicks)
+    }
+
+    @Test
+    fun `short tap in the Android feed still opens the thread`() {
+        val post = feedPost(42, "feed tap target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed tap target").performClick()
+
+        assertEquals("A short tap must not show the preview", null, previewPostId)
+        assertEquals("A short tap must keep the existing thread-opening action", 1, postClicks)
+    }
+
+    @Test
+    fun `drag before the long-press threshold does not open preview or thread`() {
+        val post = feedPost(42, "feed drag target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed drag target").performTouchInput {
+            down(center)
+            advanceEventTime(100)
+            moveBy(Offset(80f, 0f), delayMillis = 100)
+            up()
+        }
+
+        assertEquals("A drag before long-press recognition must not preview a post", null, previewPostId)
+        assertEquals("A drag must not become a tap on release", 0, postClicks)
     }
 
     @Test
