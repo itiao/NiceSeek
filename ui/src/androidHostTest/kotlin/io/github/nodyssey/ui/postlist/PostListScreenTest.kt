@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -35,6 +37,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.paging.LoadState
 import androidx.paging.LoadStates
 import androidx.paging.Pager
@@ -49,6 +52,7 @@ import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.FeedSort
+import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
@@ -57,6 +61,8 @@ import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
+import io.github.plaza.core.richtext.InlineNode
+import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
@@ -131,6 +137,28 @@ class PostListScreenTest {
         newCommentCount = 0,
         page = page,
     )
+
+    private fun previewBody(text: String) =
+        PostContent(
+            commentId = null,
+            floor = null,
+            authorName = "tester",
+            authorUid = 1,
+            avatarUrl = null,
+            isOriginalPoster = true,
+            badges = emptyList(),
+            createdAtText = null,
+            createdAtTitle = null,
+            categoryTitle = "日常",
+            nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text(text)))),
+        )
+
+    private fun textLayoutOf(text: String): TextLayoutResult {
+        val node = composeRule.onNodeWithText(text).fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.first()
+    }
 
     /** Renders the screen with a paging stream in an explicit load state. */
     private fun setScreen(
@@ -281,6 +309,31 @@ class PostListScreenTest {
         assertTrue("The preview must close on an outside tap", postPreviewDialogProperties.dismissOnClickOutside)
         composeRule.runOnIdle { dismissPreview() }
         composeRule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `preview body follows the configured reading size`() {
+        val text = "预览正文跟随阅读字号设置。".repeat(16)
+        val body = previewBody(text)
+        var fontScale by mutableFloatStateOf(1f)
+        composeRule.setContent {
+            PlazaTheme(fontScale = fontScale, frostedGlass = true) {
+                PostPreviewDialog(
+                    post = feedPost(42, "preview font size"),
+                    body = body,
+                    loading = false,
+                    loadFailed = false,
+                    onDismiss = {},
+                    onOpenPost = {},
+                )
+            }
+        }
+
+        val defaultSize = textLayoutOf(text).layoutInput.style.fontSize.value
+        composeRule.runOnIdle { fontScale = 1.5f }
+        val enlargedSize = textLayoutOf(text).layoutInput.style.fontSize.value
+
+        assertTrue("Preview body should follow the selected reading size: $defaultSize -> $enlargedSize", enlargedSize > defaultSize)
     }
 
     @Test

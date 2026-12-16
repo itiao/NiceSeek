@@ -1233,38 +1233,36 @@ private fun BoardFeed(
                         count = posts.itemCount,
                         key = posts.itemKey { it.summary.postId },
                     ) { index ->
-                        Box(Modifier.fillMaxWidth()) {
-                            // Null is a counted row outside the loaded window, not a missing
-                            // one. Skipping it would collapse the space it is holding and
-                            // undo the stable indices placeholders were turned on for.
-                            when (val post = posts[index]) {
-                                null -> FeedRowPlaceholder()
-
-                                else ->
-                                    PostRow(
-                                        post = post,
-                                        onClick = { onPostClick(post) },
-                                        onLongClick = { onPostPreview(post) },
-                                        sharedWithThread = sharedWithThread,
-                                    )
-                            }
-                            if (restoredAndroidControls && index == 0 && refreshState is LoadState.Loading) {
-                                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                                    Surface(
-                                        modifier = Modifier.size(52.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shadowElevation = 2.dp,
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            PlazaSpinner(
-                                                modifier = Modifier.size(28.dp),
-                                                size = 28.dp,
-                                                strokeWidth = 3.dp,
-                                            )
+                        val post = posts[index]
+                        if (restoredAndroidControls && index == 0) {
+                            // Only the first row can host this centered refresh indicator.
+                            // Avoid an otherwise empty Box around every visible Paging row.
+                            Box(Modifier.fillMaxWidth()) {
+                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                                if (refreshState is LoadState.Loading) {
+                                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            modifier = Modifier.size(52.dp),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shadowElevation = 2.dp,
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                PlazaSpinner(
+                                                    modifier = Modifier.size(28.dp),
+                                                    size = 28.dp,
+                                                    strokeWidth = 3.dp,
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                            }
+                        } else if (restoredAndroidControls) {
+                            FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                        } else {
+                            Box(Modifier.fillMaxWidth()) {
+                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
                             }
                         }
                     }
@@ -1274,6 +1272,28 @@ private fun BoardFeed(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FeedListRowContent(
+    post: FeedPost?,
+    onPostClick: (FeedPost) -> Unit,
+    onPostPreview: (FeedPost) -> Unit,
+    sharedWithThread: Boolean,
+) {
+    // Null is a counted row outside the loaded window, not a missing row; keep its placeholder
+    // at the stable index so later items do not jump when Paging fills it.
+    when (post) {
+        null -> FeedRowPlaceholder()
+
+        else ->
+            PostRow(
+                post = post,
+                onClick = { onPostClick(post) },
+                onLongClick = if (LocalRestoredAndroidControls.current) ({ onPostPreview(post) }) else null,
+                sharedWithThread = sharedWithThread,
+            )
     }
 }
 

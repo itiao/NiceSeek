@@ -105,6 +105,7 @@ import io.github.nodyssey.ui.navigation.NodysseyNavigationItems
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.notifications.NotificationsViewModel
 import io.github.nodyssey.ui.postlist.HomeFeedStates
+import io.github.nodyssey.ui.postlist.LocalPostPreviewBackdrop
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.about_privacy
 import io.github.nodyssey.ui.resources.about_rss
@@ -738,6 +739,9 @@ fun MainNavigation(
                         )
                     }
                     CompositionLocalProvider(
+                        // The preview reuses the bottom bar's capture when it is active; it never
+                        // creates a second full-screen backdrop just for the dialog.
+                        LocalPostPreviewBackdrop provides navBackdrop,
                         // 网络自检 from any screen's network-error state — see [LocalOpenNetworkCheck].
                         LocalOpenNetworkCheck provides { openNetworkCheck() },
                         LocalKeepBottomBarVisibleOnScroll provides (touchExploration || isListDetailExpanded),
