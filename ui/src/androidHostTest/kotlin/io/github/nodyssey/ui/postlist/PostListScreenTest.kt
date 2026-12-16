@@ -37,6 +37,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -340,6 +341,26 @@ class PostListScreenTest {
         assertEquals("A long press must not open the full thread", 0, postClicks)
         composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
+    fun `preview card is vertically centered inside the dialog`() {
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = true) {
+                PostPreviewOverlay(
+                    post = feedPost(42, "centered preview"),
+                    body = null,
+                    loading = true,
+                    loadFailed = false,
+                    onDismiss = {},
+                    onOpenPost = {},
+                )
+            }
+        }
+
+        val dialogBounds = composeRule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+        val cardBounds = composeRule.onNodeWithTag("post-preview-card").fetchSemanticsNode().boundsInRoot
+        assertEquals("The preview card must be vertically centered in its dialog", dialogBounds.center.y, cardBounds.center.y, 2f)
     }
 
     @Test

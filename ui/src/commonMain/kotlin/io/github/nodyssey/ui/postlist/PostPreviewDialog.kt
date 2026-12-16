@@ -37,11 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.kyant.backdrop.Backdrop
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.ui.common.BoardTag
@@ -71,15 +69,11 @@ import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.PlazaBackHandler
 import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.component.UserAvatar
-import io.github.plaza.designsys.theme.GlassSurfaceStyle
-import io.github.plaza.designsys.theme.LocalPlazaDarkTheme
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
-import io.github.plaza.designsys.theme.glassChromeSurface
+import io.github.plaza.designsys.theme.cardBorderStroke
+import io.github.plaza.designsys.theme.cardShadow
 import org.jetbrains.compose.resources.stringResource
-
-/** Backdrop supplied by the route's live screen capture while the Android preview is visible. */
-internal val LocalPostPreviewBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /** The preview body keeps the feed's typeface while remaining fixed at 14sp across reading-size settings. */
 @Composable
@@ -100,7 +94,6 @@ internal fun PostPreviewOverlay(
 ) {
     val summary = post.summary
     val layers = LocalPlazaLayers.current
-    val darkTheme = LocalPlazaDarkTheme.current
     val previewTitle = stringResource(Res.string.post_preview_title)
     val previewBodyStyle = postPreviewBodyTextStyle()
     val visible = remember { MutableTransitionState(false) }
@@ -152,50 +145,46 @@ internal fun PostPreviewOverlay(
                     val cardMaxHeight = maxHeight * PREVIEW_MAX_HEIGHT_FRACTION
                     AnimatedVisibility(
                         visibleState = visible,
-                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                        modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
                         enter =
                         fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
                             scaleIn(
                                 animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
                                 initialScale = PREVIEW_INITIAL_SCALE,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                transformOrigin = TransformOrigin(0.5f, 0.5f),
                             ),
                         exit =
                         fadeOut(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
                             scaleOut(
                                 animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
                                 targetScale = PREVIEW_INITIAL_SCALE,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                transformOrigin = TransformOrigin(0.5f, 0.5f),
                             ),
                         label = "post-preview-card",
                     ) {
                         BoxWithConstraints(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = LayerPageGutter),
-                            contentAlignment = Alignment.TopCenter,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Surface(
                                 modifier = Modifier
                                     .widthIn(max = PREVIEW_MAX_WIDTH)
                                     .fillMaxWidth()
                                     .heightIn(max = cardMaxHeight)
+                                    .cardShadow(LayerCardShape, layers.shadows)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = {},
                                     )
-                                    .glassChromeSurface(
-                                        layers = layers,
-                                        darkTheme = darkTheme,
-                                        shape = LayerCardShape,
-                                        backdrop = LocalPostPreviewBackdrop.current,
-                                        style = GlassSurfaceStyle.Navigation,
-                                    )
+                                    .testTag(PREVIEW_CARD_TEST_TAG)
                                     .semantics {
                                         isTraversalGroup = true
                                         paneTitle = previewTitle
                                     },
                                 shape = LayerCardShape,
-                                color = Color.Transparent,
+                                color = layers.card,
+                                border = layers.cardBorderStroke,
                                 tonalElevation = 0.dp,
                             ) {
                                 Column {
@@ -329,6 +318,7 @@ private val PREVIEW_META_GAP = 6.dp
 private val PREVIEW_LINE_GAP = 6.dp
 private val PREVIEW_BODY_MAX_HEIGHT = 440.dp
 private val PREVIEW_MAX_WIDTH = 560.dp
+private const val PREVIEW_CARD_TEST_TAG = "post-preview-card"
 private const val PREVIEW_TRANSITION_DURATION_MS = 200
 private const val PREVIEW_INITIAL_SCALE = 0.96f
 private const val PREVIEW_MAX_HEIGHT_FRACTION = 0.82f
