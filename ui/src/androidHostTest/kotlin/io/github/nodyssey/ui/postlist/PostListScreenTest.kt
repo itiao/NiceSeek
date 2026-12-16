@@ -68,6 +68,7 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
+import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.richtext.PostRichContent
@@ -427,19 +428,20 @@ class PostListScreenTest {
     }
 
     @Test
-    fun `preview body stays 14sp when app reading size changes`() {
-        val text = "预览正文固定14sp。".repeat(16)
+    fun `preview body matches post title size when app reading size changes`() {
+        val text = "预览正文与标题字号一致。".repeat(16)
         val body = previewBody(text)
         var fontScale by mutableFloatStateOf(1f)
-        var fixedStyleProbeLayout by mutableStateOf<TextLayoutResult?>(null)
+        var previewStyleProbeLayout by mutableStateOf<TextLayoutResult?>(null)
         composeRule.setContent {
             PlazaTheme(fontScale = fontScale, frostedGlass = true) {
                 Column {
                     Text("theme-size-probe", style = MaterialTheme.typography.bodyLarge)
+                    Text("post-title-size-probe", style = postCardTitleStyle())
                     Text(
-                        text = "fixed-style-callback-probe",
+                        text = "preview-style-probe",
                         style = postPreviewBodyTextStyle(),
-                        onTextLayout = { fixedStyleProbeLayout = it },
+                        onTextLayout = { previewStyleProbeLayout = it },
                     )
                     PostPreviewOverlay(
                         post = feedPost(42, "preview font size"),
@@ -454,54 +456,54 @@ class PostListScreenTest {
         }
 
         val defaultThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
-        val defaultBodyLayout = requireNotNull(fixedStyleProbeLayout).layoutInput
+        val defaultTitleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
+        val defaultBodyLayout = requireNotNull(previewStyleProbeLayout).layoutInput
         val defaultSize = defaultBodyLayout.style.fontSize.value
         composeRule.runOnIdle { fontScale = 1.5f }
         val enlargedThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
-        val enlargedBodyLayout = requireNotNull(fixedStyleProbeLayout).layoutInput
+        val enlargedTitleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
+        val enlargedBodyLayout = requireNotNull(previewStyleProbeLayout).layoutInput
         val enlargedSize = enlargedBodyLayout.style.fontSize.value
 
         assertTrue("Theme typography should reflect the selected reading size: $defaultThemeSize -> $enlargedThemeSize", enlargedThemeSize > defaultThemeSize)
-        assertEquals("Preview body should stay fixed when the app reading size changes", defaultSize, enlargedSize, 0.01f)
         assertEquals(
-            "Preview style callback should report the fixed 14sp style (appReadingSize=$defaultThemeSize)",
-            14f,
+            "Preview body should match the post title at the default reading size",
+            defaultTitleSize,
             defaultSize,
             0.05f,
         )
         assertEquals(
-            "Preview style should remain 14sp after changing the app reading size",
-            14f,
+            "Preview body should match the post title after changing the app reading size",
+            enlargedTitleSize,
             enlargedSize,
             0.05f,
         )
     }
 
     @Test
-    fun `rich content accepts a fixed 14sp body style`() {
-        val text = "预览正文固定14sp。".repeat(16)
+    fun `rich content uses post title size for preview body style`() {
+        val text = "预览正文与标题字号一致。".repeat(16)
         val body = previewBody(text)
         composeRule.setContent {
             PlazaTheme(frostedGlass = true) {
                 Surface {
-                    PostRichContent(
-                        nodes = body.nodes,
-                        onLinkClick = {},
-                        onImageClick = {},
-                        textStyle = postPreviewBodyTextStyle(),
-                        selectable = false,
-                    )
+                    Column {
+                        Text("post-title-size-probe", style = postCardTitleStyle())
+                        PostRichContent(
+                            nodes = body.nodes,
+                            onLinkClick = {},
+                            onImageClick = {},
+                            textStyle = postPreviewBodyTextStyle(),
+                            selectable = false,
+                        )
+                    }
                 }
             }
         }
 
+        val titleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
         val layout = textLayoutOf(text).layoutInput
-        assertEquals(
-            "Rich content should accept 14sp in its explicit style",
-            14f,
-            layout.style.fontSize.value,
-            0.05f,
-        )
+        assertEquals("Rich content should use the same font size as the post title", titleSize, layout.style.fontSize.value, 0.05f)
     }
 
     @Test

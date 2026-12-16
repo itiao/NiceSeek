@@ -75,13 +75,16 @@ import io.github.plaza.designsys.theme.cardBorderStroke
 import io.github.plaza.designsys.theme.cardShadow
 import org.jetbrains.compose.resources.stringResource
 
-/** The preview body keeps the feed's typeface while remaining fixed at 14sp across reading-size settings. */
+/** The preview body keeps the feed's typeface and matches the post title's configured font size. */
 @Composable
-internal fun postPreviewBodyTextStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(
-    fontSize = 14.sp,
-    lineHeight = 24.sp,
-    letterSpacing = 0.2.sp,
-)
+internal fun postPreviewBodyTextStyle(): TextStyle {
+    val titleFontSize = postCardTitleStyle().fontSize
+    return MaterialTheme.typography.bodyLarge.copy(
+        fontSize = titleFontSize,
+        lineHeight = 24.sp,
+        letterSpacing = 0.2.sp,
+    )
+}
 
 @Composable
 internal fun PostPreviewOverlay(
