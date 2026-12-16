@@ -40,8 +40,6 @@ class NativeSheetLocalsTest {
             "LocalFiveItemBottomNavigation" to "Android-only restored bottom navigation",
             // The CFSM verification widget is an Android WebView; iOS is out of this Android-only change.
             "LocalTurnstileOrigin" to "origin bound to the Android-only CFSM Turnstile WebView",
-            // The preview backdrop is captured from the Android list window; iOS has no long-press preview.
-            "LocalPostPreviewBackdrop" to "Android-only post preview backdrop captured from the list window",
         )
 
     private val designsysNotForwarded =
