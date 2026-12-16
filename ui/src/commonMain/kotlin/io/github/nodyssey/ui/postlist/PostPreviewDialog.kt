@@ -18,13 +18,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kyant.backdrop.Backdrop
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.ui.resources.Res
@@ -37,7 +40,15 @@ import io.github.nodyssey.ui.resources.post_preview_title
 import io.github.nodyssey.ui.resources.post_preview_view_details
 import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.plaza.designsys.component.UserAvatar
+import io.github.plaza.designsys.theme.GlassSurfaceStyle
+import io.github.plaza.designsys.theme.LocalPlazaDarkTheme
+import io.github.plaza.designsys.theme.LocalPlazaLayers
+import io.github.plaza.designsys.theme.glassChromeSurface
+import io.github.plaza.designsys.theme.glassNavigationContainerColor
 import org.jetbrains.compose.resources.stringResource
+
+/** Reuses the existing navigation capture when available; the dialog does not add a permanent source. */
+internal val LocalPostPreviewBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 internal val postPreviewDialogProperties = DialogProperties(
     dismissOnBackPress = true,
@@ -55,6 +66,9 @@ internal fun PostPreviewDialog(
     onOpenPost: () -> Unit,
 ) {
     val summary = post.summary
+    val layers = LocalPlazaLayers.current
+    val darkTheme = LocalPlazaDarkTheme.current
+    val shape = RoundedCornerShape(26.dp)
     Dialog(
         onDismissRequest = onDismiss,
         properties = postPreviewDialogProperties,
@@ -63,10 +77,18 @@ internal fun PostPreviewDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 560.dp)
-                .heightIn(max = 680.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
+                .heightIn(max = 680.dp)
+                .glassChromeSurface(
+                    layers = layers,
+                    darkTheme = darkTheme,
+                    shape = shape,
+                    backdrop = LocalPostPreviewBackdrop.current,
+                    surfaceTint = layers.glassNavigationContainerColor(darkTheme),
+                    style = GlassSurfaceStyle.Control,
+                ),
+            shape = shape,
+            color = Color.Transparent,
+            tonalElevation = 0.dp,
         ) {
             Column {
                 Row(
@@ -124,6 +146,8 @@ internal fun PostPreviewDialog(
                                 nodes = body.nodes,
                                 onLinkClick = { onOpenPost() },
                                 onImageClick = { onOpenPost() },
+                                // PostBody is a fixed base style; bodyLarge carries the in-app reading-size scale.
+                                textStyle = MaterialTheme.typography.bodyLarge,
                                 selectable = false,
                             )
 
