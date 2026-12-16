@@ -30,6 +30,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -315,9 +316,10 @@ class PostListScreenTest {
 
         composeRule.onNodeWithText("preview target").performTouchInput { longClick() }
 
+        composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithText("查看详情").assertIsDisplayed()
         assertEquals("A long press must not open the full thread", 0, postClicks)
-        composeRule.onRoot().performTouchInput { click(Offset(1f, 1f)) }
+        composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
     }
 

@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.PostContent
@@ -123,183 +124,187 @@ internal fun PostPreviewOverlay(
     }
     PlazaBackHandler(onBack = { closeAfterTransition(onDismiss) })
 
-    AnimatedVisibility(
-        visibleState = visible,
-        enter = fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)),
-        exit = fadeOut(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)),
-        label = "post-preview-scrim",
+    Dialog(
+        onDismissRequest = { closeAfterTransition(onDismiss) },
+        properties = PREVIEW_DIALOG_PROPERTIES,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.32f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { closeAfterTransition(onDismiss) },
-                ),
+        AnimatedVisibility(
+            visibleState = visible,
+            enter = fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)),
+            exit = fadeOut(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)),
+            label = "post-preview-scrim",
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(vertical = Spacing.sm),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { closeAfterTransition(onDismiss) },
+                    ),
             ) {
-                val cardMaxHeight = maxHeight * PREVIEW_MAX_HEIGHT_FRACTION
-                AnimatedVisibility(
-                    visibleState = visible,
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                    enter =
-                    fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
-                        scaleIn(
-                            animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
-                            initialScale = PREVIEW_INITIAL_SCALE,
-                            transformOrigin = TransformOrigin(0.5f, 0f),
-                        ),
-                    exit =
-                    fadeOut(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
-                        scaleOut(
-                            animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
-                            targetScale = PREVIEW_INITIAL_SCALE,
-                            transformOrigin = TransformOrigin(0.5f, 0f),
-                        ),
-                    label = "post-preview-card",
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(vertical = Spacing.sm),
                 ) {
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = LayerPageGutter),
-                        contentAlignment = Alignment.TopCenter,
+                    val cardMaxHeight = maxHeight * PREVIEW_MAX_HEIGHT_FRACTION
+                    AnimatedVisibility(
+                        visibleState = visible,
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                        enter =
+                        fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
+                            scaleIn(
+                                animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
+                                initialScale = PREVIEW_INITIAL_SCALE,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                            ),
+                        exit =
+                        fadeOut(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)) +
+                            scaleOut(
+                                animationSpec = tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC),
+                                targetScale = PREVIEW_INITIAL_SCALE,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                            ),
+                        label = "post-preview-card",
                     ) {
-                        Surface(
-                            modifier = Modifier
-                                .widthIn(max = PREVIEW_MAX_WIDTH)
-                                .fillMaxWidth()
-                                .heightIn(max = cardMaxHeight)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {},
-                                )
-                                .glassChromeSurface(
-                                    layers = layers,
-                                    darkTheme = darkTheme,
-                                    shape = LayerCardShape,
-                                    backdrop = LocalPostPreviewBackdrop.current,
-                                    style = GlassSurfaceStyle.Navigation,
-                                )
-                                .semantics {
-                                    isTraversalGroup = true
-                                    paneTitle = previewTitle
-                                },
-                            shape = LayerCardShape,
-                            color = Color.Transparent,
-                            tonalElevation = 0.dp,
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = LayerPageGutter),
+                            contentAlignment = Alignment.TopCenter,
                         ) {
-                            Column {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
-                                    verticalArrangement = Arrangement.spacedBy(PREVIEW_LINE_GAP),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(PREVIEW_META_GAP),
+                            Surface(
+                                modifier = Modifier
+                                    .widthIn(max = PREVIEW_MAX_WIDTH)
+                                    .fillMaxWidth()
+                                    .heightIn(max = cardMaxHeight)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                    )
+                                    .glassChromeSurface(
+                                        layers = layers,
+                                        darkTheme = darkTheme,
+                                        shape = LayerCardShape,
+                                        backdrop = LocalPostPreviewBackdrop.current,
+                                        style = GlassSurfaceStyle.Navigation,
+                                    )
+                                    .semantics {
+                                        isTraversalGroup = true
+                                        paneTitle = previewTitle
+                                    },
+                                shape = LayerCardShape,
+                                color = Color.Transparent,
+                                tonalElevation = 0.dp,
+                            ) {
+                                Column {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(PREVIEW_LINE_GAP),
                                     ) {
-                                        UserAvatar(
-                                            url = summary.avatarUrl,
-                                            name = summary.authorName,
-                                            size = PREVIEW_AVATAR_SIZE,
-                                        )
                                         Row(
-                                            modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(PREVIEW_META_GAP),
                                         ) {
-                                            Text(
-                                                text = summary.authorName,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
+                                            UserAvatar(
+                                                url = summary.avatarUrl,
+                                                name = summary.authorName,
+                                                size = PREVIEW_AVATAR_SIZE,
                                             )
-                                            UserNoteTag(summary.authorUid, Modifier.weight(1f, fill = false))
-                                            BoardTag(title = summary.categoryTitle, slug = summary.categorySlug)
-                                        }
-                                        PostBadges(summary)
-                                    }
-                                    Text(
-                                        text = summary.title,
-                                        style = postCardTitleStyle(),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .heightIn(max = PREVIEW_BODY_MAX_HEIGHT)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
-                                ) {
-                                    when {
-                                        body != null && body.nodes.isNotEmpty() ->
-                                            PostRichContent(
-                                                nodes = body.nodes,
-                                                onLinkClick = { closeAfterTransition(onOpenPost) },
-                                                onImageClick = { closeAfterTransition(onOpenPost) },
-                                                textStyle = previewBodyStyle,
-                                                selectable = false,
-                                            )
-
-                                        body != null ->
-                                            Text(
-                                                text = stringResource(Res.string.post_preview_body_empty),
-                                                style = previewBodyStyle,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-
-                                        loading ->
                                             Row(
-                                                modifier = Modifier.padding(vertical = Spacing.lg),
+                                                modifier = Modifier.weight(1f),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(PREVIEW_META_GAP),
                                             ) {
-                                                PlazaSpinner(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                                                 Text(
-                                                    text = stringResource(Res.string.post_preview_loading),
+                                                    text = summary.authorName,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                UserNoteTag(summary.authorUid, Modifier.weight(1f, fill = false))
+                                                BoardTag(title = summary.categoryTitle, slug = summary.categorySlug)
+                                            }
+                                            PostBadges(summary)
+                                        }
+                                        Text(
+                                            text = summary.title,
+                                            style = postCardTitleStyle(),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .heightIn(max = PREVIEW_BODY_MAX_HEIGHT)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
+                                    ) {
+                                        when {
+                                            body != null && body.nodes.isNotEmpty() ->
+                                                PostRichContent(
+                                                    nodes = body.nodes,
+                                                    onLinkClick = { closeAfterTransition(onOpenPost) },
+                                                    onImageClick = { closeAfterTransition(onOpenPost) },
+                                                    textStyle = previewBodyStyle,
+                                                    selectable = false,
+                                                )
+
+                                            body != null ->
+                                                Text(
+                                                    text = stringResource(Res.string.post_preview_body_empty),
+                                                    style = previewBodyStyle,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+
+                                            loading ->
+                                                Row(
+                                                    modifier = Modifier.padding(vertical = Spacing.lg),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(PREVIEW_META_GAP),
+                                                ) {
+                                                    PlazaSpinner(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                                    Text(
+                                                        text = stringResource(Res.string.post_preview_loading),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+
+                                            loadFailed ->
+                                                Text(
+                                                    text = stringResource(Res.string.post_preview_load_failed),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
-                                            }
 
-                                        loadFailed ->
-                                            Text(
-                                                text = stringResource(Res.string.post_preview_load_failed),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-
-                                        else ->
-                                            Text(
-                                                text = stringResource(Res.string.post_preview_body_empty),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            else ->
+                                                Text(
+                                                    text = stringResource(Res.string.post_preview_body_empty),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                        }
                                     }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.End,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    TextButton(onClick = { closeAfterTransition(onOpenPost) }) {
-                                        Text(stringResource(Res.string.post_preview_view_details))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(onClick = { closeAfterTransition(onOpenPost) }) {
+                                            Text(stringResource(Res.string.post_preview_view_details))
+                                        }
                                     }
                                 }
                             }
@@ -310,6 +315,12 @@ internal fun PostPreviewOverlay(
         }
     }
 }
+
+private val PREVIEW_DIALOG_PROPERTIES = DialogProperties(
+    dismissOnBackPress = false,
+    dismissOnClickOutside = false,
+    usePlatformDefaultWidth = false,
+)
 
 private val PREVIEW_EASE_OUT_CUBIC = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 private val PREVIEW_AVATAR_SIZE = 20.dp
