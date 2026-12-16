@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.up
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.paging.LoadState
 import androidx.paging.LoadStates
@@ -289,6 +291,8 @@ class PostListScreenTest {
         val post = feedPost(42, "preview target")
         var previewOpen by mutableStateOf(false)
         var postClicks = 0
+        var releaseObserved = false
+        var previewOpenedBeforeRelease = false
         val dismissPreview = { previewOpen = false }
         composeRule.setContent {
             PlazaTheme {
@@ -297,7 +301,10 @@ class PostListScreenTest {
                         PostRow(
                             post = post,
                             onClick = { postClicks++ },
-                            onLongClick = { previewOpen = true },
+                            onLongClick = {
+                                if (!releaseObserved) previewOpenedBeforeRelease = true
+                                previewOpen = true
+                            },
                         )
                         if (previewOpen) {
                             PostPreviewOverlay(
@@ -314,8 +321,15 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("preview target").performTouchInput { longClick() }
+        val previewTarget = composeRule.onNodeWithText("preview target")
+        previewTarget.performTouchInput {
+            down(center)
+            advanceEventTime(1_000)
+            releaseObserved = true
+            up()
+        }
 
+        assertEquals("The preview must wait until the long-press pointer is released", false, previewOpenedBeforeRelease)
         composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithText("查看详情").assertIsDisplayed()
         assertEquals("A long press must not open the full thread", 0, postClicks)
@@ -695,6 +709,27 @@ class PostListScreenTest {
         composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
         composeRule.runOnIdle { posts = listOf(feedPost(123, "first loaded post")) }
         composeRule.onNodeWithText("first loaded post").assertIsDisplayed()
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `Android cold start keeps skeleton until the remote mediator is attached`() {
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = emptyList(),
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                )
+            }
+        }
+
         composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
     }
 
