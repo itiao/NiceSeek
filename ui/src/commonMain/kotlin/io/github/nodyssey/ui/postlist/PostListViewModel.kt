@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
@@ -114,6 +115,16 @@ class PostListViewModel(
                 .flatMapLatest { key -> repository.feed(key.categorySlug, key.sort, key.startPage) }
                 .cachedIn(viewModelScope)
         }
+
+    /** The cached main post shown by the feed's long-press preview. */
+    fun thread(postId: Long) = repository.thread(postId)
+
+    /** Loads only page one when a post has no cached opening body yet. */
+    suspend fun loadPreview(postId: Long) {
+        if (repository.thread(postId).first()?.body == null) {
+            repository.refreshThread(postId, FeedRemoteMediator.FIRST_PAGE)
+        }
+    }
 
     init {
         account

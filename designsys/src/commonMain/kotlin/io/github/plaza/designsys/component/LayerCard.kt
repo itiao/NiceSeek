@@ -1,6 +1,7 @@
 package io.github.plaza.designsys.component
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -55,6 +56,7 @@ val LayerPageGutter = 8.dp
 fun LayerCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     shape: Shape = LayerCardShape,
     contentPadding: PaddingValues = LayerCardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
@@ -83,7 +85,15 @@ fun LayerCard(
             content = content,
         )
     }
-    if (onClick != null) {
+    if (onClick != null && onLongClick != null) {
+        Card(
+            modifier = shadowed.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            shape = shape,
+            colors = colors,
+            border = border,
+            content = body,
+        )
+    } else if (onClick != null) {
         Card(onClick = onClick, modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
     } else {
         Card(modifier = shadowed, shape = shape, colors = colors, border = border, content = body)

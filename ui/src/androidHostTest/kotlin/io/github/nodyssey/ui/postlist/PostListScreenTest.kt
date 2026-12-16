@@ -20,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -180,11 +181,12 @@ class PostListScreenTest {
         onGoToPage: (Int) -> Unit = {},
         onFindPageRow: suspend (Int) -> Int? = { null },
         restoredAndroidControls: Boolean = false,
+        mediatorRefresh: LoadState? = null,
     ) {
         // Remembered rather than rebuilt: the pager asks for a board's rows every time the page
         // recomposes, and a new flow instance each time would hand back a new presenter each time.
         val feed =
-            remember(posts, refresh, append) {
+            remember(posts, refresh, append, mediatorRefresh) {
                 flowOf(
                     PagingData.from(
                         data = posts,
@@ -194,6 +196,13 @@ class PostListScreenTest {
                             prepend = LoadState.NotLoading(true),
                             append = append,
                         ),
+                        mediatorLoadStates = mediatorRefresh?.let {
+                            LoadStates(
+                                refresh = it,
+                                prepend = LoadState.NotLoading(true),
+                                append = LoadState.NotLoading(true),
+                            )
+                        },
                     ),
                 )
             }
@@ -235,6 +244,61 @@ class PostListScreenTest {
         composeRule.runOnIdle { density = DisplayDensity.COMPACT }
         val compactHeight = titleNode.fetchSemanticsNode().boundsInRoot.height
         assertTrue("Compact title should occupy fewer lines: standard=$standardHeight compact=$compactHeight", compactHeight < standardHeight)
+    }
+
+    @Test
+    fun `long press leaves the preview open after release and outside dismissal is enabled`() {
+        val post = feedPost(42, "preview target")
+        var previewOpen by mutableStateOf(false)
+        var postClicks = 0
+        val dismissPreview = { previewOpen = false }
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    PostRow(
+                        post = post,
+                        onClick = { postClicks++ },
+                        onLongClick = { previewOpen = true },
+                    )
+                    if (previewOpen) {
+                        PostPreviewDialog(
+                            post = post,
+                            body = null,
+                            loading = false,
+                            loadFailed = false,
+                            onDismiss = dismissPreview,
+                            onOpenPost = { postClicks++ },
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("preview target").performTouchInput { longClick() }
+
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        assertEquals("A long press must not open the full thread", 0, postClicks)
+        assertTrue("The preview must close on an outside tap", postPreviewDialogProperties.dismissOnClickOutside)
+        composeRule.runOnIdle { dismissPreview() }
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `long press preview is gated off outside the Android shell`() {
+        var previewOpened = false
+        composeRule.setContent {
+            PlazaTheme {
+                PostRow(
+                    post = feedPost(42, "non-Android target"),
+                    onClick = {},
+                    onLongClick = { previewOpened = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("non-Android target").performTouchInput { longClick() }
+
+        assertEquals(false, previewOpened)
     }
 
     @Test
@@ -486,6 +550,54 @@ class PostListScreenTest {
     @Test
     fun `a feed with no previously displayed rows still renders its genuine empty state`() {
         setScreen(emptyList())
+        composeRule.onNodeWithText("这里还没有帖子").assertIsDisplayed()
+    }
+
+    @Test
+    fun `cold feed keeps its placeholder when the mediator is initially not loading and rows arrive`() {
+        var posts by mutableStateOf(emptyList<FeedPost>())
+        var mediatorRefresh by mutableStateOf<LoadState>(LoadState.NotLoading(false))
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = posts,
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                    mediatorRefresh = mediatorRefresh,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+        composeRule.runOnIdle { posts = listOf(feedPost(123, "first loaded post")) }
+        composeRule.onNodeWithText("first loaded post").assertIsDisplayed()
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `mediator empty-state confirmation remains disabled without Android restored controls`() {
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = emptyList(),
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    mediatorRefresh = LoadState.NotLoading(false),
+                )
+            }
+        }
+
         composeRule.onNodeWithText("这里还没有帖子").assertIsDisplayed()
     }
 

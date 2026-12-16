@@ -2038,6 +2038,12 @@
     <string name="post_author_empty">暂无楼主回复</string>
     <string name="post_floor_number">%1$s楼</string>
     <string name="post_quote_action">引用</string>
+    <string name="post_preview_title">主帖预览</string>
+    <string name="post_preview_author_board">%1$s · %2$s</string>
+    <string name="post_preview_loading">正在加载主帖正文…</string>
+    <string name="post_preview_load_failed">主帖正文暂时加载失败</string>
+    <string name="post_preview_body_empty">主帖暂无正文</string>
+    <string name="post_preview_view_details">查看详情</string>
     <string name="settings_preset_breeze_blue">清爽蓝</string>
     <string name="settings_preset_mint_green">薄荷绿</string>
     <string name="settings_preset_warm_sand">暖米色</string>
