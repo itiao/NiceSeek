@@ -1,6 +1,12 @@
 package io.github.nodyssey.ui.postlist
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +19,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -22,7 +30,6 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -59,6 +66,7 @@ import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
+import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.richtext.InlineNode
@@ -154,10 +162,11 @@ class PostListScreenTest {
         )
 
     private fun textLayoutOf(text: String): TextLayoutResult {
-        val node = composeRule.onNodeWithText(text).fetchSemanticsNode()
+        val node = composeRule.onNodeWithText(text, substring = false).fetchSemanticsNode()
         val results = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-        return results.first()
+        assertEquals("Expected one text layout result for the exact text '$text'", 1, results.size)
+        return results.single()
     }
 
     /** Renders the screen with a paging stream in an explicit load state. */
@@ -275,7 +284,7 @@ class PostListScreenTest {
     }
 
     @Test
-    fun `long press leaves the preview open after release and outside dismissal is enabled`() {
+    fun `long press leaves the preview open and an outside tap dismisses it`() {
         val post = feedPost(42, "preview target")
         var previewOpen by mutableStateOf(false)
         var postClicks = 0
@@ -283,20 +292,22 @@ class PostListScreenTest {
         composeRule.setContent {
             PlazaTheme {
                 CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
-                    PostRow(
-                        post = post,
-                        onClick = { postClicks++ },
-                        onLongClick = { previewOpen = true },
-                    )
-                    if (previewOpen) {
-                        PostPreviewDialog(
+                    Box(Modifier.fillMaxSize()) {
+                        PostRow(
                             post = post,
-                            body = null,
-                            loading = false,
-                            loadFailed = false,
-                            onDismiss = dismissPreview,
-                            onOpenPost = { postClicks++ },
+                            onClick = { postClicks++ },
+                            onLongClick = { previewOpen = true },
                         )
+                        if (previewOpen) {
+                            PostPreviewOverlay(
+                                post = post,
+                                body = null,
+                                loading = false,
+                                loadFailed = false,
+                                onDismiss = dismissPreview,
+                                onOpenPost = { postClicks++ },
+                            )
+                        }
                     }
                 }
             }
@@ -304,36 +315,88 @@ class PostListScreenTest {
 
         composeRule.onNodeWithText("preview target").performTouchInput { longClick() }
 
-        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText("查看详情").assertIsDisplayed()
         assertEquals("A long press must not open the full thread", 0, postClicks)
-        assertTrue("The preview must close on an outside tap", postPreviewDialogProperties.dismissOnClickOutside)
-        composeRule.runOnIdle { dismissPreview() }
-        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onRoot().performTouchInput { click(Offset(1f, 1f)) }
+        composeRule.onNodeWithText("查看详情").assertDoesNotExist()
     }
 
     @Test
-    fun `preview body follows the configured reading size`() {
-        val text = "预览正文跟随阅读字号设置。".repeat(16)
+    fun `preview body stays 14sp when app reading size changes`() {
+        val text = "预览正文固定14sp。".repeat(16)
         val body = previewBody(text)
         var fontScale by mutableFloatStateOf(1f)
+        var fixedStyleProbeLayout by mutableStateOf<TextLayoutResult?>(null)
         composeRule.setContent {
             PlazaTheme(fontScale = fontScale, frostedGlass = true) {
-                PostPreviewDialog(
-                    post = feedPost(42, "preview font size"),
-                    body = body,
-                    loading = false,
-                    loadFailed = false,
-                    onDismiss = {},
-                    onOpenPost = {},
-                )
+                Column {
+                    Text("theme-size-probe", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = "fixed-style-callback-probe",
+                        style = postPreviewBodyTextStyle(),
+                        onTextLayout = { fixedStyleProbeLayout = it },
+                    )
+                    PostPreviewOverlay(
+                        post = feedPost(42, "preview font size"),
+                        body = body,
+                        loading = false,
+                        loadFailed = false,
+                        onDismiss = {},
+                        onOpenPost = {},
+                    )
+                }
             }
         }
 
-        val defaultSize = textLayoutOf(text).layoutInput.style.fontSize.value
+        val defaultThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
+        val defaultBodyLayout = requireNotNull(fixedStyleProbeLayout).layoutInput
+        val defaultSize = defaultBodyLayout.style.fontSize.value
         composeRule.runOnIdle { fontScale = 1.5f }
-        val enlargedSize = textLayoutOf(text).layoutInput.style.fontSize.value
+        val enlargedThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
+        val enlargedBodyLayout = requireNotNull(fixedStyleProbeLayout).layoutInput
+        val enlargedSize = enlargedBodyLayout.style.fontSize.value
 
-        assertTrue("Preview body should follow the selected reading size: $defaultSize -> $enlargedSize", enlargedSize > defaultSize)
+        assertTrue("Theme typography should reflect the selected reading size: $defaultThemeSize -> $enlargedThemeSize", enlargedThemeSize > defaultThemeSize)
+        assertEquals("Preview body should stay fixed when the app reading size changes", defaultSize, enlargedSize, 0.01f)
+        assertEquals(
+            "Preview style callback should report the fixed 14sp style (appReadingSize=$defaultThemeSize)",
+            14f,
+            defaultSize,
+            0.05f,
+        )
+        assertEquals(
+            "Preview style should remain 14sp after changing the app reading size",
+            14f,
+            enlargedSize,
+            0.05f,
+        )
+    }
+
+    @Test
+    fun `rich content accepts a fixed 14sp body style`() {
+        val text = "预览正文固定14sp。".repeat(16)
+        val body = previewBody(text)
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = true) {
+                Surface {
+                    PostRichContent(
+                        nodes = body.nodes,
+                        onLinkClick = {},
+                        onImageClick = {},
+                        textStyle = postPreviewBodyTextStyle(),
+                        selectable = false,
+                    )
+                }
+            }
+        }
+
+        val layout = textLayoutOf(text).layoutInput
+        assertEquals(
+            "Rich content should accept 14sp in its explicit style",
+            14f,
+            layout.style.fontSize.value,
+            0.05f,
+        )
     }
 
     @Test
