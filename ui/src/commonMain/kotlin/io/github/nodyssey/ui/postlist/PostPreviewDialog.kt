@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
@@ -65,7 +66,6 @@ import io.github.nodyssey.ui.resources.post_preview_title
 import io.github.nodyssey.ui.resources.post_preview_view_details
 import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.plaza.designsys.component.LayerCardShape
-import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.PlazaBackHandler
 import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.component.UserAvatar
@@ -77,14 +77,12 @@ import org.jetbrains.compose.resources.stringResource
 
 /** The preview body keeps the feed's typeface and matches the post title's configured font size. */
 @Composable
-internal fun postPreviewBodyTextStyle(): TextStyle {
-    val titleFontSize = postCardTitleStyle().fontSize
-    return MaterialTheme.typography.bodyLarge.copy(
-        fontSize = titleFontSize,
+internal fun postPreviewBodyTextStyle(titleStyle: TextStyle = postCardTitleStyle()): TextStyle =
+    MaterialTheme.typography.bodyLarge.copy(
+        fontSize = titleStyle.fontSize,
         lineHeight = 24.sp,
         letterSpacing = 0.2.sp,
     )
-}
 
 @Composable
 internal fun PostPreviewOverlay(
@@ -98,7 +96,6 @@ internal fun PostPreviewOverlay(
     val summary = post.summary
     val layers = LocalPlazaLayers.current
     val previewTitle = stringResource(Res.string.post_preview_title)
-    val previewBodyStyle = postPreviewBodyTextStyle()
     val visible = remember { MutableTransitionState(false) }
     var closeAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     LaunchedEffect(visible) { visible.targetState = true }
@@ -124,6 +121,9 @@ internal fun PostPreviewOverlay(
         onDismissRequest = { closeAfterTransition(onDismiss) },
         properties = PREVIEW_DIALOG_PROPERTIES,
     ) {
+        val previewTitleStyle = postCardTitleStyle()
+        val previewBodyStyle = postPreviewBodyTextStyle(previewTitleStyle)
+        val previewSideInset = with(LocalDensity.current) { previewTitleStyle.fontSize.toDp() }
         AnimatedVisibility(
             visibleState = visible,
             enter = fadeIn(tween(PREVIEW_TRANSITION_DURATION_MS, easing = PREVIEW_EASE_OUT_CUBIC)),
@@ -166,7 +166,7 @@ internal fun PostPreviewOverlay(
                         label = "post-preview-card",
                     ) {
                         BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = LayerPageGutter),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = previewSideInset),
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(
@@ -226,7 +226,7 @@ internal fun PostPreviewOverlay(
                                         }
                                         Text(
                                             text = summary.title,
-                                            style = postCardTitleStyle(),
+                                            style = previewTitleStyle,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
