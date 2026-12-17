@@ -240,9 +240,9 @@ dependencies {
     // Instrumented tests
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-    // Installs itself through a ContentProvider; no code names it. Debug-only by construction —
-    // `debugImplementation` keeps it off every release classpath, which the lockfile can prove.
-    debugImplementation(libs.leakcanary)
+    // The Studio bridge enables `android profiler leakcanary` and brings Square LeakCanary 2.14.
+    // Debug-only by construction — it must stay off every production-signed Release classpath.
+    debugImplementation(libs.studio.leakcanary)
 
     // Local tests: jUnit and coroutines.
     testImplementation(libs.junit)

@@ -85,7 +85,7 @@ room = "2.8.5"
 sqlite = "2.6.2"
 paging = "3.5.1"
 robolectric = "4.17"
-leakcanary = "2.14"
+studioLeakcanary = "1.1.0"
 roborazzi = "1.75.0"
 androidxBenchmark = "1.5.0"
 androidxProfileinstaller = "1.4.1"
@@ -177,9 +177,8 @@ androidx-paging-compose = { module = "androidx.paging:paging-compose", version.r
 androidx-paging-common = { module = "androidx.paging:paging-common", version.ref = "paging" }
 androidx-paging-testing = { module = "androidx.paging:paging-testing", version.ref = "paging" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
-# Debug builds only — a leaked Activity or ViewModel surfaces as a notification on the dev's own
-# device instead of as a slow OOM report from a user's. Never on any release classpath.
-leakcanary = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
+# Android CLI's `profiler leakcanary` bridge; it brings Square LeakCanary 2.14 transitively.
+studio-leakcanary = { module = "com.android.tools.studio.leakcanary:leakcanary", version.ref = "studioLeakcanary" }
 # The libraries alone, not the Roborazzi Gradle plugin: the plugin's record/verify tasks assume a
 # plain Android test variant, and this project drives the same switches itself with two system
 # properties on `testAndroidHostTest` — see :designsys's build file.
