@@ -77,6 +77,32 @@ class DohConfigTest {
     }
 
     @Test
+    fun `smart route requires one enabled Weishiair endpoint without a bootstrap override`() {
+        val west = DohConfig(enabled = true, servers = listOf(DohServer.preset(DohProvider.WEISHIAIR, checked = true)))
+        val japan = DohConfig(
+            enabled = true,
+            servers = listOf(DohServer(id = "custom-1", customUrl = "https://resolver-jp.weishiair.de/dns-query", checked = true)),
+        )
+
+        assertTrue(west.smartRouteEligible)
+        assertEquals(
+            listOf("https://resolver.weishiair.de/dns-query", "https://resolver-jp.weishiair.de/dns-query"),
+            west.smartRouteResolvers,
+        )
+        assertTrue(japan.smartRouteEligible)
+        assertEquals(
+            listOf("https://resolver-jp.weishiair.de/dns-query", "https://resolver.weishiair.de/dns-query"),
+            japan.smartRouteResolvers,
+        )
+        assertTrue(west.copy(smartRoute = false).smartRouteEligible)
+        assertTrue(west.copy(smartRoute = false).smartRouteResolvers.isEmpty())
+        assertFalse(west.copy(enabled = false).smartRouteEligible)
+        assertFalse(west.copy(servers = west.servers + DohServer.preset(DohProvider.GOOGLE, checked = true)).smartRouteEligible)
+        assertFalse(west.copy(servers = listOf(west.servers.single().copy(bootstrapOverride = "1.1.1.1"))).smartRouteEligible)
+        assertFalse(west.copy(servers = listOf(DohServer.preset(DohProvider.GOOGLE, checked = true))).smartRouteEligible)
+    }
+
+    @Test
     fun `a custom server has to be typed before it can be kept`() {
         assertEquals(DohServerProblem.MISSING_URL, dohServerProblem(url = "   ", bootstrap = ""))
     }
