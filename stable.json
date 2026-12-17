@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "stable",
-  "versionName": "1.4.2",
-  "tag": "v1.4.2",
-  "publishedOn": "2026-12-11",
-  "notes": "本次更新优化 Android 个人页布局，并加强验证与网络设置的稳定性。\n\n### 改进\n\n- 「我的」页鸡腿、星辰、等级三张卡片固定为 50dp，文字垂直居中；签到状态异步变化时保持高度稳定。\n\n### 修复\n\n- 加强 Android 人机验证及账号 Cookie 切换的失败恢复和清理处理，并修正探针验证页的来源路由。\n- 加密 DNS 设置仍可使用，但默认关闭；缺少已保存开关时使用手机网络 DNS。\n- 修正系统繁体中文地区下的语言匹配，避免选择未随应用打包的繁体资源。\n\n**完整更新记录**：https://github.com/itiao/NiceSeek/compare/v1.4.1...v1.4.2",
+  "versionName": "1.4.3",
+  "tag": "v1.4.3",
+  "publishedOn": "2026-12-17",
+  "notes": "本次更新改进 Android 首页信息流与帖子预览体验，并修复板块编辑界面的布局问题。\n\n### 新增与改进\n\n- 首页帖子支持长按打开预览，预览内容层次更清晰，正文中的链接和图片可点击打开。\n- 优化 Android 信息流和帖子预览性能；加密 DNS 设置保持可用，默认沿用手机网络 DNS。\n\n### 修复\n\n- 修复从外链或图片页面返回帖子列表后，偶发残留暗色遮罩的问题。\n- 修复板块编辑界面底部留白异常和拖动排序错位。\n\n\n**Full Changelog**: https://github.com/itiao/NiceSeek/compare/v1.4.2...v1.4.3",
   "apk": {
-    "name": "NiceSeek-v1.4.2.apk",
-    "url": "https://github.com/itiao/NiceSeek/releases/download/v1.4.2/NiceSeek-v1.4.2.apk",
-    "sizeBytes": 12906226,
-    "sha256": "0fa0f54b012bb338d316d7f92b6b38141a85624fc15eb96a4d910c6f21d97641"
+    "name": "nodyssey-v1.4.3.apk",
+    "url": "https://github.com/itiao/NiceSeek/releases/download/v1.4.3/nodyssey-v1.4.3.apk",
+    "sizeBytes": 12839888,
+    "sha256": "e29b960fd7ce82ae87cb9724fd25bcb20c9d56f8131508e12b6e443fe7a69336"
   },
-  "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.2"
+  "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.3"
 }

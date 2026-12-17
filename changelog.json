@@ -2,6 +2,14 @@
   "schema": 1,
   "versions": [
     {
+      "versionName": "1.4.3",
+      "tag": "v1.4.3",
+      "publishedOn": "2026-12-17",
+      "preRelease": false,
+      "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.3",
+      "notes": "本次更新改进 Android 首页信息流与帖子预览体验，并修复板块编辑界面的布局问题。\n\n### 新增与改进\n\n- 首页帖子支持长按打开预览，预览内容层次更清晰，正文中的链接和图片可点击打开。\n- 优化 Android 信息流和帖子预览性能；加密 DNS 设置保持可用，默认沿用手机网络 DNS。\n\n### 修复\n\n- 修复从外链或图片页面返回帖子列表后，偶发残留暗色遮罩的问题。\n- 修复板块编辑界面底部留白异常和拖动排序错位。"
+    },
+    {
       "versionName": "1.4.2",
       "tag": "v1.4.2",
       "publishedOn": "2026-12-11",
