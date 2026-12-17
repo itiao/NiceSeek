@@ -371,6 +371,48 @@ class PostListScreenTest {
     }
 
     @Test
+    fun `opening a preview link dismisses the dialog before navigating`() {
+        val post = feedPost(42, "preview link target")
+        val body =
+            previewBody("open channel").copy(
+                nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Link("open channel", "https://example.com/channel")))),
+            )
+        var previewOpen by mutableStateOf(true)
+        val actions = mutableListOf<String>()
+        composeRule.setContent {
+            PlazaTheme {
+                if (previewOpen) {
+                    PostPreviewOverlay(
+                        post = post,
+                        body = body,
+                        loading = false,
+                        loadFailed = false,
+                        onDismiss = {
+                            actions += "dismiss"
+                            previewOpen = false
+                        },
+                        onOpenPost = {},
+                        onOpenContentUrl = { actions += "open:$it" },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val linkNode = composeRule.onNodeWithText("open channel", useUnmergedTree = true)
+        val linkLayoutResults = mutableListOf<TextLayoutResult>()
+        linkNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(linkLayoutResults)
+        val linkLayout = linkLayoutResults.single()
+        val linkGlyphBounds = linkLayout.getBoundingBox(0)
+        linkNode.performTouchInput {
+            click(Offset(linkGlyphBounds.center.x, linkGlyphBounds.center.y))
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("dismiss", "open:https://example.com/channel"), actions)
+        composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
     fun `long press in the Android feed opens preview without opening the thread`() {
         val post = feedPost(42, "feed long-press target")
         var previewPostId: Long? = null

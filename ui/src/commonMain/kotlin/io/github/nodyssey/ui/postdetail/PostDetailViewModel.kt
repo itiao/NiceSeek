@@ -116,6 +116,8 @@ class PostDetailViewModel(
 
     private var loadJob: Job? = null
     private var pinRefreshRequired = false
+    private var hasMarkedThreadRead = false
+    private var lastMarkedReadFloor: Int? = null
     private var replyCountJob: Job? = null
     private var authorProfileJob: Job? = null
     private var fetchedAuthorUid: Long? = null
@@ -239,7 +241,19 @@ class PostDetailViewModel(
                 // Marking read on *opening* instead looked equivalent and was not: opening an
                 // uncached post offline shows nothing but an error, and the thread still ended up
                 // dimmed in the list as though it had been read.
-                if (!sourceState.value.onlyAuthor) repository.markThreadRead(postId)
+                val completeReadFloor = thread.lastFloorNumberIfComplete()
+                val previousReadFloor = lastMarkedReadFloor
+                val shouldMarkThreadRead =
+                    !hasMarkedThreadRead ||
+                        (
+                            completeReadFloor != null &&
+                                (previousReadFloor == null || completeReadFloor > previousReadFloor)
+                            )
+                if (!sourceState.value.onlyAuthor && shouldMarkThreadRead) {
+                    repository.markThreadRead(postId)
+                    hasMarkedThreadRead = true
+                    if (completeReadFloor != null) lastMarkedReadFloor = completeReadFloor
+                }
                 // Reading the last page is being told about every reply on it, so a followed thread
                 // must not announce those replies later. Only the last page: floor #10 on page 1 of
                 // forty says nothing about how many replies the thread has.

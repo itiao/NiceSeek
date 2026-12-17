@@ -98,6 +98,24 @@ class PostDetailParserTest {
     }
 
     @Test
+    fun `reads the edited marker from nested header text when config has no timestamp`() {
+        val html =
+            """
+            <html><body><ul class="comments">
+              <li class="content-item" data-comment-id="1">
+                <div class="content-info"><span>已编辑 · 5min ago</span></div>
+              </li>
+            </ul></body></html>
+            """.trimIndent()
+
+        val comment = PostDetailParser.parse(html, postId = 1L, page = 1).comments.single()
+
+        assertTrue(comment.isEdited)
+        assertEquals("5min ago", comment.editedAtText)
+        assertNull(comment.editedAtTitle)
+    }
+
+    @Test
     fun `reads the pager`() {
         assertEquals(1, detail.page)
         assertTrue(detail.totalPages >= 4)

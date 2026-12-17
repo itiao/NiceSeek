@@ -65,6 +65,8 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
                         isListDetailExpanded(),
                     )
                 },
+                onOpenContentUrl = openContentUrl,
+                onOpenImage = { url -> backStack.add(ImageViewerKey(urls = listOf(url))) },
                 onCreatePost = { backStack.add(PostComposerKey()) },
                 onSearch = { backStack.add(SearchKey()) },
                 onAccountClick = openProfileTab,

@@ -223,6 +223,8 @@ fun PostListRoute(
     viewModel: PostListViewModel,
     feedStates: HomeFeedStates,
     onPostClick: (FeedPost) -> Unit,
+    onOpenContentUrl: (String) -> Unit = {},
+    onOpenImage: (String) -> Unit = {},
     onCreatePost: () -> Unit,
     onSearch: () -> Unit,
     onSignIn: () -> Unit,
@@ -293,6 +295,8 @@ fun PostListRoute(
                     previewPost = null
                     onPostClick(post)
                 },
+                onOpenContentUrl = onOpenContentUrl,
+                onOpenImage = onOpenImage,
             )
         }
     }

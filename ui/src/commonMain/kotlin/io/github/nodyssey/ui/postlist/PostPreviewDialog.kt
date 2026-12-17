@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +94,8 @@ internal fun PostPreviewOverlay(
     loadFailed: Boolean,
     onDismiss: () -> Unit,
     onOpenPost: () -> Unit,
+    onOpenContentUrl: (String) -> Unit = {},
+    onOpenImage: (String) -> Unit = {},
 ) {
     val summary = post.summary
     val layers = LocalPlazaLayers.current
@@ -197,7 +201,15 @@ internal fun PostPreviewOverlay(
                                             .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
                                         verticalArrangement = Arrangement.spacedBy(PREVIEW_LINE_GAP),
                                     ) {
+                                        Text(
+                                            text = summary.title,
+                                            style = previewTitleStyle,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(PREVIEW_META_GAP),
                                         ) {
@@ -224,15 +236,7 @@ internal fun PostPreviewOverlay(
                                             }
                                             PostBadges(summary)
                                         }
-                                        Text(
-                                            text = summary.title,
-                                            style = previewTitleStyle,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
                                     }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     Column(
                                         modifier = Modifier
                                             .weight(1f, fill = false)
@@ -244,8 +248,18 @@ internal fun PostPreviewOverlay(
                                             body != null && body.nodes.isNotEmpty() ->
                                                 PostRichContent(
                                                     nodes = body.nodes,
-                                                    onLinkClick = { closeAfterTransition(onOpenPost) },
-                                                    onImageClick = { closeAfterTransition(onOpenPost) },
+                                                    onLinkClick = { url ->
+                                                        closeAfterTransition {
+                                                            onDismiss()
+                                                            onOpenContentUrl(url)
+                                                        }
+                                                    },
+                                                    onImageClick = { url ->
+                                                        closeAfterTransition {
+                                                            onDismiss()
+                                                            onOpenImage(url)
+                                                        }
+                                                    },
                                                     textStyle = previewBodyStyle,
                                                     selectable = false,
                                                 )
@@ -294,9 +308,10 @@ internal fun PostPreviewOverlay(
                                         horizontalArrangement = Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        TextButton(onClick = { closeAfterTransition(onOpenPost) }) {
-                                            Text(stringResource(Res.string.post_preview_view_details))
-                                        }
+                                        PreviewDetailsButton(
+                                            label = stringResource(Res.string.post_preview_view_details),
+                                            onClick = { closeAfterTransition(onOpenPost) },
+                                        )
                                     }
                                 }
                             }
@@ -305,6 +320,25 @@ internal fun PostPreviewOverlay(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PreviewDetailsButton(label: String, onClick: () -> Unit) {
+    val height = ButtonDefaults.ExtraSmallContainerHeight
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapesFor(height),
+        colors =
+        ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        contentPadding = ButtonDefaults.contentPaddingFor(height),
+        modifier = Modifier.heightIn(min = height),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
