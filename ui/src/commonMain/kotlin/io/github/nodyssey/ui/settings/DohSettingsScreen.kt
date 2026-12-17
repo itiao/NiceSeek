@@ -222,12 +222,12 @@ fun DohSettingsScreen(
     onAddServer: () -> Unit,
     onIncludeIPv6Change: (Boolean) -> Unit,
     onFallbackChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     onWebRecoveryChange: (Boolean) -> Unit = {},
     onWebCompatChange: (Boolean) -> Unit = {},
     onSmartRouteChange: (Boolean) -> Unit = {},
     onSave: () -> Unit,
     onTest: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val appBarState = rememberOneHandAppBarState()
     val ordered = state.capabilities.triesServersInOrder

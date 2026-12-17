@@ -169,7 +169,7 @@ internal fun PostPreviewOverlay(
                             ),
                         label = "post-preview-card",
                     ) {
-                        BoxWithConstraints(
+                        Box(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = previewSideInset),
                             contentAlignment = Alignment.Center,
                         ) {

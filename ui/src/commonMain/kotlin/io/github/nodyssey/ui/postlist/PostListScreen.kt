@@ -223,13 +223,13 @@ fun PostListRoute(
     viewModel: PostListViewModel,
     feedStates: HomeFeedStates,
     onPostClick: (FeedPost) -> Unit,
-    onOpenContentUrl: (String) -> Unit = {},
-    onOpenImage: (String) -> Unit = {},
     onCreatePost: () -> Unit,
     onSearch: () -> Unit,
     onSignIn: () -> Unit,
     onVerify: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenContentUrl: (String) -> Unit = {},
+    onOpenImage: (String) -> Unit = {},
     onAccountClick: () -> Unit = {},
     onNavigationBarHiddenChanged: (Boolean) -> Unit = {},
     reselectRequests: Int = 0,
@@ -1915,8 +1915,8 @@ internal val LocalSelectedPostId = compositionLocalOf<Long?> { null }
 internal fun PostRow(
     post: FeedPost,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     /**
      * Off on 推荐阅读, where every row carries the badge and so it distinguishes nothing — the screen's
      * own title already says what the whole list is.
