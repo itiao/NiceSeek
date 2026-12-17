@@ -345,7 +345,7 @@ class PostListScreenTest {
     }
 
     @Test
-    fun `preview card is vertically centered inside the dialog`() {
+    fun `preview card is vertically centered with symmetric side margins`() {
         composeRule.setContent {
             PlazaTheme(frostedGlass = true) {
                 PostPreviewOverlay(
@@ -359,9 +359,15 @@ class PostListScreenTest {
             }
         }
 
-        val dialogBounds = composeRule.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
-        val cardBounds = composeRule.onNodeWithTag("post-preview-card").fetchSemanticsNode().boundsInRoot
+        val dialogNode = composeRule.onNode(isDialog()).fetchSemanticsNode()
+        val cardNode = composeRule.onNodeWithTag("post-preview-card").fetchSemanticsNode()
+        val dialogBounds = dialogNode.boundsInRoot
+        val cardBounds = cardNode.boundsInRoot
+        val leftMargin = cardBounds.left - dialogBounds.left
+        val rightMargin = dialogBounds.right - cardBounds.right
+
         assertEquals("The preview card must be vertically centered in its dialog", dialogBounds.center.y, cardBounds.center.y, 2f)
+        assertEquals("The preview card must have symmetric side margins", leftMargin, rightMargin, 2f)
     }
 
     @Test
