@@ -8,7 +8,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,10 +72,12 @@ class MinifiedStartupSmokeTest {
             assertTrue("the app did not draw its bottom navigation after 新手引导 was skipped", drew)
         }
 
-        // By the hint it wears: 搜索 is a field-shaped button in 首页's own app bar, and the button's
-        // accessible name is that text — its magnifier glyph carries no description.
-        val search = device.wait(Until.findObject(By.pkg(APP).text(SEARCH_ENTRY)), UI_TIMEOUT_MS)
-        assertNotNull("the 搜索 action is missing from 首页's app bar", search)
+        // Prefer 首页's field-shaped search pill. Compose can expose its merged label as either text
+        // or contentDescription; the five-item bar also has a separate icon-only 搜索 action.
+        val search = findSearchAction(device) ?: run {
+            dumpDiagnostics(device, "search-action-timeout")
+            throw AssertionError("the app bar or navigation 搜索 action is missing")
+        }
         search.click()
 
         // Search focuses its editable field on arrival. Enter a query to verify that the
@@ -104,6 +105,14 @@ class MinifiedStartupSmokeTest {
     private fun findHomeTab(device: UiDevice): UiObject2? =
         device.findObject(By.pkg(APP).desc(HOME_TAB))
             ?: device.findObject(By.pkg(APP).text(HOME_TAB))
+
+    private fun findSearchAction(device: UiDevice): UiObject2? {
+        for (label in listOf(SEARCH_ENTRY, SEARCH_ACTION)) {
+            device.findObject(By.pkg(APP).text(label))?.let { return it }
+            device.findObject(By.pkg(APP).desc(label))?.let { return it }
+        }
+        return null
+    }
 
     private fun pollForObject(device: UiDevice, timeoutMs: Long, find: () -> UiObject2?): UiObject2? {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
@@ -188,5 +197,8 @@ class MinifiedStartupSmokeTest {
 
         /** The hint on 首页's search button, not a tab label — see where it is used. */
         val SEARCH_ENTRY: Pattern = Pattern.compile("搜索帖子或用户|搜尋文章或用戶|Search posts or users")
+
+        /** Accessible label on the icon-only 搜索 action in the five-item navigation bar. */
+        val SEARCH_ACTION: Pattern = Pattern.compile("搜索|搜尋|Search")
     }
 }
