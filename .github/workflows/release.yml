@@ -32,6 +32,10 @@ on:
         type: choice
         options: [macos-15, macos-26]
         default: macos-15
+      publish_ios:
+        description: Build the unsigned iOS package on this manual release run
+        type: boolean
+        default: false
       notify_telegram:
         description: Send the release announcement and packages to Telegram
         type: boolean
@@ -401,7 +405,7 @@ jobs:
         if: always()
         run: ./gradlew --stop
 
-  # The same tag's iOS build: an unsigned `.ipa`, published beside the APK.
+  # Optional manual iOS build: an unsigned `.ipa`, published beside the APK.
   #
   # Unsigned is the product, not a shortcoming of this job. Apple has no equivalent of "download an
   # APK": an app installs only if it carries a signature from a certificate the device already
@@ -418,9 +422,8 @@ jobs:
   # it breaks, the APK and the update manifests are already out; the run goes red, and the `.ipa`
   # arrives when the break is fixed and the workflow is re-run for the same tag.
   ios:
-    # Keep GitHub as the fallback until Codemagic has been verified and explicitly enabled.
-    # Manual release runs continue to support ios_ref repairs and Telegram notifications.
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.CODEMAGIC_IOS_RELEASE != 'true' }}
+    # Tag releases stay Android-only; run iOS only when a manual release explicitly opts in.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ios == true }}
     needs: release
     # Release builds require an ARM host so the Native runtime gates cannot be skipped.
     runs-on: ${{ inputs.ios_runner || 'macos-15' }}
