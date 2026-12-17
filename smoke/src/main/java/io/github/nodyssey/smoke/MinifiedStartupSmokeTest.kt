@@ -1,12 +1,13 @@
 package io.github.nodyssey.smoke
 
 import android.content.Intent
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,8 +20,8 @@ import java.util.regex.Pattern
  * Startup is where minification failures explode: the dependency graph is built, Room opens the
  * database, serializers restore the navigation stack, and Compose Resources load the strings — a
  * class R8 renamed or a resource the shrinker removed fails right here, as a crash before the first
- * frame. So the assertion is deliberately humble: the bottom navigation is on screen with its
- * labels, and the app still draws after one navigation away from the feed. Journey depth belongs to
+ * frame. So the assertion is deliberately humble: the bottom navigation exposes its tab names to
+ * accessibility, and the app still draws after one navigation away from the feed. Journey depth belongs to
  * `:app`'s own androidTest, which runs against debug where Compose rules work.
  *
  * The labels are spelled out rather than read from `Res.string`: reading them would mean depending
@@ -51,30 +52,32 @@ class MinifiedStartupSmokeTest {
         // no class with the app, so unlike `:app`'s own journeys it cannot pre-write the "seen" flag.
         // The guide's first frame is as much proof of a survived startup as the tab bar's; skipping it
         // then also puts the settings write and the recomposition it triggers under the R8 build.
+        // The compact icon-only bar exposes the tab name as a content description, not visible text.
         // A system ANR dialog left over from whatever ran before this — the `:app` journeys share the
         // emulator with it — would hide the app before the wait below ever starts. See
         // [dismissForeignAnrDialog].
         dismissForeignAnrDialog(device)
-        var firstFrame = device.wait(Until.findObject(By.pkg(APP).text(HOME_TAB_OR_SKIP)), STARTUP_TIMEOUT_MS)
+        var firstFrame = waitForStartupFrame(device)
         if (firstFrame == null && dismissForeignAnrDialog(device)) {
-            firstFrame = device.wait(Until.findObject(By.pkg(APP).text(HOME_TAB_OR_SKIP)), STARTUP_TIMEOUT_MS)
+            firstFrame = waitForStartupFrame(device)
         }
         if (firstFrame == null) dumpDiagnostics(device, "startup-timeout")
-        assertNotNull(
-            "the app did not draw its bottom navigation within ${STARTUP_TIMEOUT_MS / 1000}s of launch",
-            firstFrame,
-        )
-        if (SKIP_GUIDE.matcher(firstFrame.text).matches()) {
-            firstFrame.click()
-            val drew = device.wait(Until.hasObject(By.pkg(APP).text(HOME_TAB)), UI_TIMEOUT_MS)
+        val startupFrame = requireNotNull(firstFrame) {
+            "the app did not draw its bottom navigation within ${STARTUP_TIMEOUT_MS / 1000}s of launch"
+        }
+        if (SKIP_GUIDE.matcher(startupFrame.text.orEmpty()).matches()) {
+            startupFrame.click()
+            val drew = waitForHomeTab(device, UI_TIMEOUT_MS) != null
             if (!drew) dumpDiagnostics(device, "guide-skip-timeout")
             assertTrue("the app did not draw its bottom navigation after 新手引导 was skipped", drew)
         }
 
-        // By the hint it wears: 搜索 is a field-shaped button in 首页's own app bar, and the button's
-        // accessible name is that text — its magnifier glyph carries no description.
-        val search = device.wait(Until.findObject(By.pkg(APP).text(SEARCH_ENTRY)), UI_TIMEOUT_MS)
-        assertNotNull("the 搜索 action is missing from 首页's app bar", search)
+        // Prefer 首页's field-shaped search pill. Compose can expose its merged label as either text
+        // or contentDescription; the five-item bar also has a separate icon-only 搜索 action.
+        val search = findSearchAction(device) ?: run {
+            dumpDiagnostics(device, "search-action-timeout")
+            throw AssertionError("the app bar or navigation 搜索 action is missing")
+        }
         search.click()
 
         // Search focuses its editable field on arrival. Enter a query to verify that the
@@ -89,6 +92,35 @@ class MinifiedStartupSmokeTest {
         val entered = device.wait(Until.hasObject(searchField.text(query)), UI_TIMEOUT_MS)
         if (!entered) dumpDiagnostics(device, "search-input-unresponsive")
         assertTrue("the search field did not accept a query", entered)
+    }
+
+    private fun waitForStartupFrame(device: UiDevice): UiObject2? =
+        pollForObject(device, STARTUP_TIMEOUT_MS) {
+            device.findObject(By.pkg(APP).text(SKIP_GUIDE)) ?: findHomeTab(device)
+        }
+
+    private fun waitForHomeTab(device: UiDevice, timeoutMs: Long): UiObject2? =
+        pollForObject(device, timeoutMs) { findHomeTab(device) }
+
+    private fun findHomeTab(device: UiDevice): UiObject2? =
+        device.findObject(By.pkg(APP).desc(HOME_TAB))
+            ?: device.findObject(By.pkg(APP).text(HOME_TAB))
+
+    private fun findSearchAction(device: UiDevice): UiObject2? {
+        for (label in listOf(SEARCH_ENTRY, SEARCH_ACTION)) {
+            device.findObject(By.pkg(APP).text(label))?.let { return it }
+            device.findObject(By.pkg(APP).desc(label))?.let { return it }
+        }
+        return null
+    }
+
+    private fun pollForObject(device: UiDevice, timeoutMs: Long, find: () -> UiObject2?): UiObject2? {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        do {
+            find()?.let { return it }
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        } while (SystemClock.uptimeMillis() < deadline)
+        return find()
     }
 
     /**
@@ -154,7 +186,7 @@ class MinifiedStartupSmokeTest {
         /** One label per language the app ships: 简体中文, 繁體中文, English. */
         val HOME_TAB: Pattern = Pattern.compile("首页|首頁|Home")
         val SKIP_GUIDE: Pattern = Pattern.compile("跳过|略過|Skip")
-        val HOME_TAB_OR_SKIP: Pattern = Pattern.compile("${HOME_TAB.pattern()}|${SKIP_GUIDE.pattern()}")
+        const val POLL_INTERVAL_MS = 100L
 
         /** The system ANR dialog — `android`'s own views, not the wedged app's. */
         const val ANR_WAIT_BUTTON = "android:id/aerr_wait"
@@ -165,5 +197,8 @@ class MinifiedStartupSmokeTest {
 
         /** The hint on 首页's search button, not a tab label — see where it is used. */
         val SEARCH_ENTRY: Pattern = Pattern.compile("搜索帖子或用户|搜尋文章或用戶|Search posts or users")
+
+        /** Accessible label on the icon-only 搜索 action in the five-item navigation bar. */
+        val SEARCH_ACTION: Pattern = Pattern.compile("搜索|搜尋|Search")
     }
 }

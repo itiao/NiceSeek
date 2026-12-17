@@ -204,6 +204,7 @@ import io.github.plaza.designsys.theme.cardShadow
 import io.github.plaza.designsys.theme.glassChromeSurface
 import io.github.plaza.designsys.theme.liquidGlassBackdropSource
 import io.github.plaza.designsys.theme.rememberLiquidGlassBackdrop
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -227,11 +228,36 @@ fun PostListRoute(
     onSignIn: () -> Unit,
     onVerify: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenContentUrl: (String) -> Unit = {},
+    onOpenImage: (String) -> Unit = {},
     onAccountClick: () -> Unit = {},
     onNavigationBarHiddenChanged: (Boolean) -> Unit = {},
     reselectRequests: Int = 0,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val androidPreviewEnabled = LocalRestoredAndroidControls.current
+    var previewPost by remember { mutableStateOf<FeedPost?>(null) }
+    val previewPostId = previewPost?.summary?.postId
+    val previewThread by remember(viewModel, previewPostId) {
+        previewPostId?.let(viewModel::thread) ?: flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var previewLoading by remember(previewPostId) { mutableStateOf(previewPostId != null) }
+    var previewLoadFailed by remember(previewPostId) { mutableStateOf(false) }
+    LaunchedEffect(previewPostId) {
+        val postId = previewPostId ?: return@LaunchedEffect
+        previewLoading = true
+        previewLoadFailed = false
+        try {
+            viewModel.loadPreview(postId)
+            previewLoadFailed = viewModel.thread(postId).first()?.body == null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            previewLoadFailed = true
+        } finally {
+            previewLoading = false
+        }
+    }
     PostListScreen(
         state = state,
         // One stream per board, so the page sliding in beside the selected one has rows of its own.
@@ -255,7 +281,25 @@ fun PostListRoute(
         modifier = modifier,
         onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
         reselectRequests = reselectRequests,
+        onPostPreview = { if (androidPreviewEnabled) previewPost = it },
     )
+    if (androidPreviewEnabled) {
+        previewPost?.let { post ->
+            PostPreviewOverlay(
+                post = post,
+                body = previewThread?.body,
+                loading = previewLoading,
+                loadFailed = previewLoadFailed,
+                onDismiss = { previewPost = null },
+                onOpenPost = {
+                    previewPost = null
+                    onPostClick(post)
+                },
+                onOpenContentUrl = onOpenContentUrl,
+                onOpenImage = onOpenImage,
+            )
+        }
+    }
 }
 
 /**
@@ -310,6 +354,8 @@ fun PostListScreen(
      * lets two taps in a row read as two requests without the host having to clear a flag afterwards.
      */
     reselectRequests: Int = 0,
+    /** Opens a persistent main-post preview from a list row's long press. */
+    onPostPreview: (FeedPost) -> Unit = {},
 ) {
     /*
      * 左右滑动切换板块.
@@ -879,6 +925,7 @@ fun PostListScreen(
                     feedSort = state.sort,
                     preserveEmptyFeedOnAndroidReattach = restoredAndroidControls,
                     onPostClick = onPostClick,
+                    onPostPreview = onPostPreview,
                     // Pager prefetch can compose the same post in neighbouring boards. Only the
                     // settled page may pair with the thread; hidden rows must not claim its keys.
                     sharedWithThread = index == pagerState.settledPage && !pagerState.isScrollInProgress,
@@ -971,6 +1018,7 @@ private fun BoardFeed(
     feedSort: FeedSort,
     preserveEmptyFeedOnAndroidReattach: Boolean,
     onPostClick: (FeedPost) -> Unit,
+    onPostPreview: (FeedPost) -> Unit,
     sharedWithThread: Boolean,
     onSignInClick: () -> Unit,
     onRecoverInBrowser: (String) -> Unit,
@@ -994,6 +1042,7 @@ private fun BoardFeed(
     }
     var mediatorRefreshInProgress by remember(feedStates, board.slug, feedSort) { mutableStateOf(false) }
     var mediatorRefreshCompleted by remember(feedStates, board.slug, feedSort) { mutableStateOf(false) }
+    var mediatorEmptyFeedConfirmed by remember(feedStates, board.slug, feedSort) { mutableStateOf(false) }
 
     LaunchedEffect(posts.itemCount, feedStates, board.slug, feedSort) {
         if (preserveEmptyFeedOnAndroidReattach && posts.itemCount > 0) {
@@ -1008,7 +1057,7 @@ private fun BoardFeed(
                 mediatorRefreshCompleted = false
             }
 
-            is LoadState.NotLoading -> if (mediatorRefreshInProgress) {
+            is LoadState.NotLoading -> if (mediatorRefreshInProgress || mediatorRefreshState.endOfPaginationReached) {
                 mediatorRefreshInProgress = false
                 mediatorRefreshCompleted = true
             }
@@ -1019,6 +1068,34 @@ private fun BoardFeed(
             }
 
             null -> Unit
+        }
+    }
+    LaunchedEffect(posts.itemCount, sourceRefreshState, mediatorRefreshState, mediatorRefreshCompleted) {
+        if (!preserveEmptyFeedOnAndroidReattach || mediatorRefreshState == null) return@LaunchedEffect
+        if (
+            mediatorRefreshState is LoadState.Loading ||
+            sourceRefreshState is LoadState.Loading ||
+            !mediatorRefreshCompleted
+        ) {
+            mediatorEmptyFeedConfirmed = false
+            return@LaunchedEffect
+        }
+        if (
+            posts.itemCount == 0 &&
+            sourceRefreshState is LoadState.NotLoading &&
+            mediatorRefreshState is LoadState.NotLoading
+        ) {
+            // Room may invalidate its empty first snapshot as the mediator finishes writing.
+            // Give the replacement Paging generation a moment to attach before calling it empty.
+            delay(INITIAL_EMPTY_FEED_CONFIRMATION_DELAY_MILLIS)
+            if (
+                posts.itemCount == 0 &&
+                posts.loadState.source.refresh is LoadState.NotLoading &&
+                posts.loadState.mediator?.refresh is LoadState.NotLoading &&
+                mediatorRefreshCompleted
+            ) {
+                mediatorEmptyFeedConfirmed = true
+            }
         }
     }
     LaunchedEffect(posts.itemCount, sourceRefreshState, mediatorRefreshState, mediatorRefreshCompleted, hasDisplayedRows) {
@@ -1043,7 +1120,13 @@ private fun BoardFeed(
         posts.itemCount == 0 &&
             (
                 refreshState is LoadState.Loading ||
-                    (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error)
+                    (preserveEmptyFeedOnAndroidReattach && hasDisplayedRows && refreshState !is LoadState.Error) ||
+                    (
+                        preserveEmptyFeedOnAndroidReattach &&
+                            (mediatorRefreshState == null || !mediatorEmptyFeedConfirmed) &&
+                            mediatorRefreshState !is LoadState.Error &&
+                            refreshState !is LoadState.Error
+                        )
                 )
     // 综合 is the front page rather than a board, so it is the one place "read something else"
     // cannot point at.
@@ -1076,7 +1159,9 @@ private fun BoardFeed(
             )
         }
 
-        posts.itemCount == 0 && refreshState is LoadState.NotLoading ->
+        posts.itemCount == 0 &&
+            refreshState is LoadState.NotLoading &&
+            (!preserveEmptyFeedOnAndroidReattach || mediatorEmptyFeedConfirmed) ->
             EmptyFeedState(
                 modifier = Modifier.padding(top = contentTopInset),
                 onBrowseElsewhere = elsewhere,
@@ -1151,37 +1236,36 @@ private fun BoardFeed(
                         count = posts.itemCount,
                         key = posts.itemKey { it.summary.postId },
                     ) { index ->
-                        Box(Modifier.fillMaxWidth()) {
-                            // Null is a counted row outside the loaded window, not a missing
-                            // one. Skipping it would collapse the space it is holding and
-                            // undo the stable indices placeholders were turned on for.
-                            when (val post = posts[index]) {
-                                null -> FeedRowPlaceholder()
-
-                                else ->
-                                    PostRow(
-                                        post = post,
-                                        onClick = { onPostClick(post) },
-                                        sharedWithThread = sharedWithThread,
-                                    )
-                            }
-                            if (restoredAndroidControls && index == 0 && refreshState is LoadState.Loading) {
-                                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                                    Surface(
-                                        modifier = Modifier.size(52.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shadowElevation = 2.dp,
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            PlazaSpinner(
-                                                modifier = Modifier.size(28.dp),
-                                                size = 28.dp,
-                                                strokeWidth = 3.dp,
-                                            )
+                        val post = posts[index]
+                        if (restoredAndroidControls && index == 0) {
+                            // Only the first row can host this centered refresh indicator.
+                            // Avoid an otherwise empty Box around every visible Paging row.
+                            Box(Modifier.fillMaxWidth()) {
+                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                                if (refreshState is LoadState.Loading) {
+                                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            modifier = Modifier.size(52.dp),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shadowElevation = 2.dp,
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                PlazaSpinner(
+                                                    modifier = Modifier.size(28.dp),
+                                                    size = 28.dp,
+                                                    strokeWidth = 3.dp,
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                            }
+                        } else if (restoredAndroidControls) {
+                            FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                        } else {
+                            Box(Modifier.fillMaxWidth()) {
+                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
                             }
                         }
                     }
@@ -1191,6 +1275,28 @@ private fun BoardFeed(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FeedListRowContent(
+    post: FeedPost?,
+    onPostClick: (FeedPost) -> Unit,
+    onPostPreview: (FeedPost) -> Unit,
+    sharedWithThread: Boolean,
+) {
+    // Null is a counted row outside the loaded window, not a missing row; keep its placeholder
+    // at the stable index so later items do not jump when Paging fills it.
+    when (post) {
+        null -> FeedRowPlaceholder()
+
+        else ->
+            PostRow(
+                post = post,
+                onClick = { onPostClick(post) },
+                onLongClick = if (LocalRestoredAndroidControls.current) ({ onPostPreview(post) }) else null,
+                sharedWithThread = sharedWithThread,
+            )
     }
 }
 
@@ -1324,6 +1430,9 @@ private const val APPEND_WAIT_MILLIS = 15_000L
 
 /** Grace window for an explicit refresh tap to transition Paging into `LoadState.Loading`. */
 private const val MANUAL_REFRESH_LOADING_GRACE_MILLIS = 3_000L
+
+/** Let Room's replacement Paging generation attach before presenting a confirmed empty feed. */
+private const val INITIAL_EMPTY_FEED_CONFIRMATION_DELAY_MILLIS = 150L
 
 /**
  * The home header uses two rows on a narrow window and one on a wide window.
@@ -1807,6 +1916,7 @@ internal fun PostRow(
     post: FeedPost,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     /**
      * Off on 推荐阅读, where every row carries the badge and so it distinguishes nothing — the screen's
      * own title already says what the whole list is.
@@ -1831,6 +1941,8 @@ internal fun PostRow(
     }
     LayerCard(
         onClick = onClick,
+        onLongClick = onLongClick.takeIf { LocalRestoredAndroidControls.current },
+        invokeLongClickOnRelease = LocalRestoredAndroidControls.current,
         modifier = modifier.fillMaxWidth(),
         // 已读标记: the card's own fill, so the state is a block rather than one line of quieter text.
         containerColor = readMarkCardColor(post.isRead),

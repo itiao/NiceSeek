@@ -4,6 +4,7 @@ import io.github.nodyssey.data.dns.DohConfig
 import io.github.nodyssey.data.dns.isIpLiteral
 import io.github.nodyssey.data.dns.resolvesOverHttps
 import io.github.plaza.core.AppClock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.launchIn
@@ -39,7 +40,7 @@ import java.net.UnknownHostException
  * - **Pooled connections outlive a change.** Same as the proxy's: a connection already open to an
  *   address the old resolvers gave keeps carrying requests, so [onResolverChanged] empties the pool.
  */
-class AppDns(
+class AppDns internal constructor(
     private val scope: CoroutineScope,
     config: Flow<DohConfig>,
     /**
@@ -55,6 +56,8 @@ class AppDns(
     private val clock: AppClock = AppClock.System,
     /** Live proxy/VPN check, also covering the gap before a configuration emission is collected. */
     private val proxyActive: () -> Boolean = { false },
+    /** Optional NodeSeek-only DNS race for the site's HTTPS/ECH records. */
+    private val smartRoute: SmartRoute? = null,
 ) : Dns {
 
     private class Built(val spec: DohResolverSpec, val dns: Dns) {
@@ -66,7 +69,13 @@ class AppDns(
         var passedOverAt: Long = NEVER
     }
 
-    private class Active(val chain: List<Built>, val fallbackToSystem: Boolean)
+    private class Active(
+        val chain: List<Built>,
+        val fallbackToSystem: Boolean,
+        val smartSpecs: List<DohResolverSpec>,
+    )
+
+    private val configured = CompletableDeferred<Unit>()
 
     @Volatile
     private var active: Active? = null
@@ -127,9 +136,22 @@ class AppDns(
      */
     override fun newCall(request: Dns.Request): Dns.Call {
         if (proxyActive()) return system.newCall(request)
-        val active = active ?: return system.newCall(request)
         if (!isResolvableName(request.hostname)) return system.newCall(request)
+        if (configured.isCompleted && active == null) return system.newCall(request)
         return AppDnsCall(scope, request) {
+            configured.await()
+            val active = active ?: return@AppDnsCall system.newCall(request).awaitRecords()
+            if (proxyActive()) return@AppDnsCall system.newCall(request).awaitRecords()
+            if (smartRoute != null && active.smartSpecs.isNotEmpty() && request.hostname == SmartRoute.HOST && request.port == 443) {
+                val records = try {
+                    smartRoute.resolve(active.smartSpecs)
+                } catch (failure: IOException) {
+                    if (!proxyActive() && !active.fallbackToSystem) throw failure
+                    return@AppDnsCall system.newCall(request).awaitRecords()
+                }
+                if (proxyActive()) return@AppDnsCall system.newCall(request).awaitRecords()
+                return@AppDnsCall records
+            }
             val now = clock.nowMillis()
             val order = active.chain.sortedBy { (now - it.passedOverAt) in 0 until RECENT_FAILURE_MILLIS }
             val failed = mutableListOf<Built>()
@@ -167,12 +189,20 @@ class AppDns(
                     val spec = DohResolverSpec(server.url, server.bootstrap, config.includeIPv6)
                     warm[spec] ?: resolvers(spec)?.let { Built(spec, it) }
                 }
+                val smartSpecs = if (smartRoute != null) {
+                    config.smartRouteResolvers.map { DohResolverSpec(it, emptyList(), config.includeIPv6) }
+                } else {
+                    emptyList()
+                }
                 // Every server unbuildable is the same as none: the platform answers, rather than
                 // every lookup failing against an empty list.
-                chain.takeIf { it.isNotEmpty() }?.let { Active(it, config.fallbackToSystem) }
+                chain.takeIf { it.isNotEmpty() }?.let { Active(it, config.fallbackToSystem, smartSpecs) }
             }
+        val routeChanged = previous?.smartSpecs.orEmpty() != next?.smartSpecs.orEmpty()
+        if (routeChanged) smartRoute?.reset()
         active = next
-        if (previous?.chain?.map { it.spec } != next?.chain?.map { it.spec }) onResolverChanged()
+        configured.complete(Unit)
+        if (routeChanged || previous?.chain?.map { it.spec } != next?.chain?.map { it.spec }) onResolverChanged()
     }
 
     private companion object {

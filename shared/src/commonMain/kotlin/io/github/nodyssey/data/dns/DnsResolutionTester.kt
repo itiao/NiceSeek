@@ -82,4 +82,6 @@ data class DohCapabilities(
      * rather than ordering several, and [DohConfig.chain] is read for its first entry only.
      */
     val triesServersInOrder: Boolean,
+    /** Whether this platform has NodeSeek's Android-only HTTPS route race and persistence. */
+    val canOptimizeNodeSeekRoute: Boolean = false,
 )

@@ -33,6 +33,8 @@ internal class AndroidProxyMonitor(
     private val target = URI(url)
     private val detected = MutableStateFlow(detect())
     val active = detected.asStateFlow()
+    val networkHandle: Long?
+        get() = connectivity?.activeNetwork?.networkHandle
 
     init {
         callbackFlow {

@@ -10,6 +10,7 @@ import io.github.nodyssey.data.dns.DohProvider
 import io.github.nodyssey.data.dns.DohServer
 import io.github.nodyssey.data.dns.DohServerProblem
 import io.github.nodyssey.data.dns.DohSettings
+import io.github.nodyssey.data.dns.WebAssistSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -22,7 +23,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.net.UnknownHostException
@@ -68,6 +71,30 @@ class DohSettingsViewModelTest {
         assertEquals(DohConfig(), settings.saved.value)
     }
 
+    @Test
+    fun `web assist settings are exposed and saved immediately`() = runTest(dispatcher) {
+        val assist = FakeWebAssistSettings()
+        val viewModel = DohSettingsViewModel(
+            settings,
+            tester,
+            DohCapabilities(canChooseRecordTypes = true, canFallBackToSystem = true, triesServersInOrder = true),
+            webAssist = assist,
+        )
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.webAssistAvailable)
+        assertFalse(viewModel.uiState.value.webRecovery)
+        assertFalse(viewModel.uiState.value.webCompat)
+        viewModel.setWebRecovery(true)
+        viewModel.setWebCompat(true)
+        advanceUntilIdle()
+
+        assertTrue(assist.recoveryState.value)
+        assertTrue(assist.webFirstState.value)
+        assertTrue(viewModel.uiState.value.webRecovery)
+        assertTrue(viewModel.uiState.value.webCompat)
+    }
+
     /** 保存 is only offered while the switch is on, so the switch cannot be part of the draft. */
     @Test
     fun `关掉主开关不用点保存`() = runTest(dispatcher) {
@@ -92,11 +119,13 @@ class DohSettingsViewModelTest {
         viewModel.toggleServer("CLOUDFLARE")
         viewModel.moveServer("CLOUDFLARE", 0)
         viewModel.setFallbackToSystem(true)
+        viewModel.setSmartRoute(false)
         viewModel.save()
         advanceUntilIdle()
 
         assertEquals(listOf("CLOUDFLARE", "WEISHIAIR"), settings.saved.value.chain.map { it.id })
         assertEquals(true, settings.saved.value.fallbackToSystem)
+        assertFalse(settings.saved.value.smartRoute)
         assertNull(viewModel.uiState.value.problem)
     }
 
@@ -386,5 +415,21 @@ private class FakeDnsResolutionTester : DnsResolutionTester {
     override suspend fun resolve(): Result<DnsResolution> {
         calls++
         return result
+    }
+}
+
+private class FakeWebAssistSettings : WebAssistSettings {
+    val recoveryState = MutableStateFlow(false)
+    val webFirstState = MutableStateFlow(false)
+
+    override val recovery: Flow<Boolean> = recoveryState
+    override val webFirst: Flow<Boolean> = webFirstState
+
+    override suspend fun setRecovery(enabled: Boolean) {
+        recoveryState.value = enabled
+    }
+
+    override suspend fun setWebFirst(enabled: Boolean) {
+        webFirstState.value = enabled
     }
 }

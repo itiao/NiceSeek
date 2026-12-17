@@ -16,6 +16,7 @@ import io.github.nodyssey.data.dns.DohServer
 import io.github.nodyssey.data.dns.DohServerProblem
 import io.github.nodyssey.data.dns.DohSettings
 import io.github.nodyssey.data.dns.DohSupport
+import io.github.nodyssey.data.dns.WebAssistSettings
 import io.github.nodyssey.data.dns.dohServerProblem
 import io.github.nodyssey.data.dns.nextCustomId
 import io.github.nodyssey.data.dns.parseBootstrapAddresses
@@ -56,6 +57,7 @@ class DohSettingsViewModel(
     private val tester: DnsResolutionTester,
     capabilities: DohCapabilities,
     pausedForProxy: Flow<Boolean> = flowOf(false),
+    private val webAssist: WebAssistSettings? = null,
 ) : ViewModel() {
     // Seeded in this platform's shape, so the frame before the stored list arrives does not show two
     // radio buttons on where only one server can be used.
@@ -64,6 +66,7 @@ class DohSettingsViewModel(
             DohSettingsUiState(
                 capabilities = capabilities,
                 servers = DefaultDohServers.forScreen(capabilities.triesServersInOrder),
+                webAssistAvailable = webAssist != null,
             ),
         )
     val uiState: StateFlow<DohSettingsUiState> = _uiState.asStateFlow()
@@ -86,9 +89,26 @@ class DohSettingsViewModel(
                         servers = config.servers.forScreen(ordered),
                         includeIPv6 = config.includeIPv6,
                         fallbackToSystem = config.fallbackToSystem,
+                        smartRoute = config.smartRoute,
                     )
                 }
             }.launchIn(viewModelScope)
+        webAssist?.recovery?.onEach { value -> _uiState.update { it.copy(webRecovery = value) } }?.launchIn(viewModelScope)
+        webAssist?.webFirst?.onEach { value -> _uiState.update { it.copy(webCompat = value) } }?.launchIn(viewModelScope)
+    }
+
+    /** Security-check recovery is saved at once and read by the next request. */
+    fun setWebRecovery(value: Boolean) {
+        val assist = webAssist ?: return
+        _uiState.update { it.copy(webRecovery = value) }
+        viewModelScope.launch { assist.setRecovery(value) }
+    }
+
+    /** Compatibility mode is meaningful only while security-check recovery is enabled. */
+    fun setWebCompat(value: Boolean) {
+        val assist = webAssist ?: return
+        _uiState.update { it.copy(webCompat = value) }
+        viewModelScope.launch { assist.setWebFirst(value) }
     }
 
     /** The one control here that is not part of the draft — see the class KDoc. */
@@ -207,6 +227,9 @@ class DohSettingsViewModel(
     fun setFallbackToSystem(value: Boolean) =
         _uiState.update { it.copy(fallbackToSystem = value, testFailure = null) }
 
+    fun setSmartRoute(value: Boolean) =
+        _uiState.update { it.copy(smartRoute = value, testFailure = null, resolution = null) }
+
     fun save() {
         val config = validated() ?: return
         viewModelScope.launch {
@@ -266,12 +289,16 @@ class DohSettingsViewModel(
          */
         fun factory(doh: DohSupport): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { DohSettingsViewModel(doh.settings, doh.tester, doh.capabilities, doh.pausedForProxy) }
+                initializer { DohSettingsViewModel(doh.settings, doh.tester, doh.capabilities, doh.pausedForProxy, doh.webAssist) }
             }
     }
 }
 
 data class DohSettingsUiState(
+    /** Whether this platform can load eligible reads through the hidden built-in web view. */
+    val webAssistAvailable: Boolean = false,
+    val webRecovery: Boolean = false,
+    val webCompat: Boolean = false,
     /**
      * Which controls this platform has anything to do with — see [DohCapabilities]. Fixed for the
      * life of the screen, and part of the state rather than a parameter because it decides which
@@ -288,6 +315,7 @@ data class DohSettingsUiState(
     val servers: List<DohServer> = DefaultDohServers,
     val includeIPv6: Boolean = true,
     val fallbackToSystem: Boolean = false,
+    val smartRoute: Boolean = true,
     /** Set when a save was refused, and cleared by the next change to the list. */
     val problem: DohConfigProblem? = null,
     /** The sheet open on one server, or null. */
@@ -320,6 +348,7 @@ internal fun DohSettingsUiState.toConfig() = DohConfig(
     servers = servers,
     includeIPv6 = includeIPv6,
     fallbackToSystem = fallbackToSystem,
+    smartRoute = smartRoute,
 )
 
 /**

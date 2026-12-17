@@ -1,6 +1,10 @@
 package io.github.plaza.designsys.component
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -13,6 +17,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -22,6 +32,7 @@ import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.PlazaLayers
 import io.github.plaza.designsys.theme.cardBorderStroke
 import io.github.plaza.designsys.theme.cardShadow
+import kotlinx.coroutines.flow.collect
 
 /**
  * A content card's corner radius: 16dp, still round enough to read as an object lifted off the page.
@@ -55,6 +66,9 @@ val LayerPageGutter = 8.dp
 fun LayerCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    /** Invoke the recognized long-click only after its pointer sequence is released. */
+    invokeLongClickOnRelease: Boolean = false,
     shape: Shape = LayerCardShape,
     contentPadding: PaddingValues = LayerCardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
@@ -83,7 +97,56 @@ fun LayerCard(
             content = content,
         )
     }
-    if (onClick != null) {
+    if (onClick != null && onLongClick != null) {
+        val clickable =
+            if (invokeLongClickOnRelease) {
+                val interactionSource = remember { MutableInteractionSource() }
+                val latestOnLongClick = rememberUpdatedState(onLongClick)
+                var longClickRecognized by remember(interactionSource) { mutableStateOf(false) }
+                LaunchedEffect(interactionSource) {
+                    var activePress: PressInteraction.Press? = null
+                    interactionSource.interactions.collect { interaction ->
+                        when (interaction) {
+                            is PressInteraction.Press -> {
+                                activePress = interaction
+                                longClickRecognized = false
+                            }
+
+                            is PressInteraction.Release -> {
+                                if (activePress === interaction.press) {
+                                    activePress = null
+                                    val shouldInvoke = longClickRecognized
+                                    longClickRecognized = false
+                                    if (shouldInvoke) latestOnLongClick.value.invoke()
+                                }
+                            }
+
+                            is PressInteraction.Cancel -> {
+                                if (activePress === interaction.press) {
+                                    activePress = null
+                                    longClickRecognized = false
+                                }
+                            }
+                        }
+                    }
+                }
+                shadowed.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                    onLongClick = { longClickRecognized = true },
+                )
+            } else {
+                shadowed.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            }
+        Card(
+            modifier = clickable,
+            shape = shape,
+            colors = colors,
+            border = border,
+            content = body,
+        )
+    } else if (onClick != null) {
         Card(onClick = onClick, modifier = shadowed, shape = shape, colors = colors, border = border, content = body)
     } else {
         Card(modifier = shadowed, shape = shape, colors = colors, border = border, content = body)

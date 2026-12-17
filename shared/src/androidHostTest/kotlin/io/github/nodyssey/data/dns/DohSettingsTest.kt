@@ -41,6 +41,7 @@ class DohSettingsTest {
         assertEquals(DohConfig(), config)
         assertFalse(config.enabled)
         assertFalse(config.resolvesOverHttps())
+        assertTrue(config.smartRoute)
         // The default server selection is retained and ready for an explicit opt-in.
         assertEquals(listOf("https://resolver.weishiair.de/dns-query"), config.chain.map { it.url })
         // The default still asks for both record types, the way a system resolver does.
@@ -93,6 +94,7 @@ class DohSettingsTest {
             ),
             includeIPv6 = false,
             fallbackToSystem = true,
+            smartRoute = false,
         )
 
         settings.save(saved)

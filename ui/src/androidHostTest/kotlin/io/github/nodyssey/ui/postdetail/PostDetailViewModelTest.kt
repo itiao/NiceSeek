@@ -822,6 +822,46 @@ class PostDetailViewModelTest {
             assertNotNull(vm.uiState.value.body)
         }
 
+    @Test
+    fun `read marker advances only when a newly visible floor arrives`() = runTest(dispatcher) {
+        givenListedPost(42, 10)
+        remote.detailResult = { _, _ -> detailWithFloors(10) }
+        repository.refreshThread(postId = 42, page = 1)
+
+        val recordingRepository =
+            object : PostRepository by repository {
+                var markReadCalls = 0
+
+                override suspend fun markThreadRead(postId: Long) {
+                    markReadCalls++
+                    repository.markThreadRead(postId)
+                }
+            }
+        PostDetailViewModel(42, recordingRepository, session, clock = clock)
+        advanceUntilIdle()
+
+        assertEquals(1, recordingRepository.markReadCalls)
+        val initialReadAt = requireNotNull(database.readMarkDao().find(42)).lastReadAtMillis
+        clock.advanceBy(1_000)
+
+        remote.detailResult = { _, _ -> detailWithFloors(10).copy(title = "updated title") }
+        repository.refreshThread(postId = 42, page = 1)
+        advanceUntilIdle()
+
+        assertEquals(1, recordingRepository.markReadCalls)
+        assertEquals(initialReadAt, database.readMarkDao().find(42)?.lastReadAtMillis)
+
+        givenListedPost(42, 11)
+        remote.detailResult = { _, _ -> detailWithFloors(11) }
+        clock.advanceBy(1_000)
+        repository.refreshThread(postId = 42, page = 1)
+        advanceUntilIdle()
+
+        assertEquals(2, recordingRepository.markReadCalls)
+        assertEquals(11, database.readMarkDao().find(42)?.lastSeenCommentCount)
+        assertEquals(clock.nowMillis(), database.readMarkDao().find(42)?.lastReadAtMillis)
+    }
+
     private fun detailWithFloors(commentCount: Int) =
         FakePostRemoteDataSource.detail(42, page = 1, commentCount = commentCount).let { detail ->
             detail.copy(

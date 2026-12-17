@@ -1,10 +1,17 @@
 package io.github.nodyssey.ui.postlist
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,19 +19,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -34,6 +47,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.up
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.paging.LoadState
 import androidx.paging.LoadStates
 import androidx.paging.Pager
@@ -48,14 +63,19 @@ import io.github.nodyssey.data.Board
 import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.FeedSort
+import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
+import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
+import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
+import io.github.plaza.core.richtext.InlineNode
+import io.github.plaza.core.richtext.RichNode
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
@@ -131,6 +151,29 @@ class PostListScreenTest {
         page = page,
     )
 
+    private fun previewBody(text: String) =
+        PostContent(
+            commentId = null,
+            floor = null,
+            authorName = "tester",
+            authorUid = 1,
+            avatarUrl = null,
+            isOriginalPoster = true,
+            badges = emptyList(),
+            createdAtText = null,
+            createdAtTitle = null,
+            categoryTitle = "日常",
+            nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text(text)))),
+        )
+
+    private fun textLayoutOf(text: String): TextLayoutResult {
+        val node = composeRule.onNodeWithText(text, substring = false).fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        assertEquals("Expected one text layout result for the exact text '$text'", 1, results.size)
+        return results.single()
+    }
+
     /** Renders the screen with a paging stream in an explicit load state. */
     private fun setScreen(
         posts: List<FeedPost>,
@@ -143,6 +186,8 @@ class PostListScreenTest {
         onFindPageRow: suspend (Int) -> Int? = { null },
         feedStates: HomeFeedStates? = null,
         onSortChange: (FeedSort) -> Unit = {},
+        onPostClick: (FeedPost) -> Unit = {},
+        onPostPreview: (FeedPost) -> Unit = {},
         restoredAndroidControls: Boolean = false,
     ) {
         composeRule.setContent {
@@ -152,7 +197,8 @@ class PostListScreenTest {
                     refresh = refresh,
                     append = append,
                     state = state,
-                    onPostClick = {},
+                    onPostClick = onPostClick,
+                    onPostPreview = onPostPreview,
                     onBoardClick = onBoardClick,
                     onSortChange = onSortChange,
                     onRecoverInBrowser = onRecoverInBrowser,
@@ -173,6 +219,7 @@ class PostListScreenTest {
         state: PostListUiState,
         feedStates: HomeFeedStates? = null,
         onPostClick: (FeedPost) -> Unit,
+        onPostPreview: (FeedPost) -> Unit = {},
         onBoardClick: (String?) -> Unit,
         onSortChange: (FeedSort) -> Unit,
         onRecoverInBrowser: (String) -> Unit,
@@ -180,11 +227,12 @@ class PostListScreenTest {
         onGoToPage: (Int) -> Unit = {},
         onFindPageRow: suspend (Int) -> Int? = { null },
         restoredAndroidControls: Boolean = false,
+        mediatorRefresh: LoadState? = null,
     ) {
         // Remembered rather than rebuilt: the pager asks for a board's rows every time the page
         // recomposes, and a new flow instance each time would hand back a new presenter each time.
         val feed =
-            remember(posts, refresh, append) {
+            remember(posts, refresh, append, mediatorRefresh) {
                 flowOf(
                     PagingData.from(
                         data = posts,
@@ -194,6 +242,13 @@ class PostListScreenTest {
                             prepend = LoadState.NotLoading(true),
                             append = append,
                         ),
+                        mediatorLoadStates = mediatorRefresh?.let {
+                            LoadStates(
+                                refresh = it,
+                                prepend = LoadState.NotLoading(true),
+                                append = LoadState.NotLoading(true),
+                            )
+                        },
                     ),
                 )
             }
@@ -204,6 +259,7 @@ class PostListScreenTest {
                 postsFor = { feed.collectAsLazyPagingItems() },
                 feedStates = feedStates ?: rememberSaveable(saver = HomeFeedStates.Saver) { HomeFeedStates() },
                 onPostClick = onPostClick,
+                onPostPreview = onPostPreview,
                 onBoardClick = onBoardClick,
                 onSortChange = onSortChange,
                 onSignInClick = {},
@@ -235,6 +291,285 @@ class PostListScreenTest {
         composeRule.runOnIdle { density = DisplayDensity.COMPACT }
         val compactHeight = titleNode.fetchSemanticsNode().boundsInRoot.height
         assertTrue("Compact title should occupy fewer lines: standard=$standardHeight compact=$compactHeight", compactHeight < standardHeight)
+    }
+
+    @Test
+    fun `long press leaves the preview open and an outside tap dismisses it`() {
+        val post = feedPost(42, "preview target")
+        var previewOpen by mutableStateOf(false)
+        var postClicks = 0
+        var releaseObserved = false
+        var previewOpenedBeforeRelease = false
+        val dismissPreview = { previewOpen = false }
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    Box(Modifier.fillMaxSize()) {
+                        PostRow(
+                            post = post,
+                            onClick = { postClicks++ },
+                            onLongClick = {
+                                if (!releaseObserved) previewOpenedBeforeRelease = true
+                                previewOpen = true
+                            },
+                        )
+                        if (previewOpen) {
+                            PostPreviewOverlay(
+                                post = post,
+                                body = null,
+                                loading = false,
+                                loadFailed = false,
+                                onDismiss = dismissPreview,
+                                onOpenPost = { postClicks++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val previewTarget = composeRule.onNodeWithText("preview target")
+        previewTarget.performTouchInput {
+            down(center)
+            advanceEventTime(1_000)
+            releaseObserved = true
+            up()
+        }
+
+        assertEquals("The preview must wait until the long-press pointer is released", false, previewOpenedBeforeRelease)
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText("查看详情").assertIsDisplayed()
+        assertEquals("A long press must not open the full thread", 0, postClicks)
+        composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
+        composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
+    fun `preview card is vertically centered with symmetric side margins`() {
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = true) {
+                PostPreviewOverlay(
+                    post = feedPost(42, "centered preview"),
+                    body = null,
+                    loading = true,
+                    loadFailed = false,
+                    onDismiss = {},
+                    onOpenPost = {},
+                )
+            }
+        }
+
+        val dialogNode = composeRule.onNode(isDialog()).fetchSemanticsNode()
+        val cardNode = composeRule.onNodeWithTag("post-preview-card").fetchSemanticsNode()
+        val dialogBounds = dialogNode.boundsInRoot
+        val cardBounds = cardNode.boundsInRoot
+        val leftMargin = cardBounds.left - dialogBounds.left
+        val rightMargin = dialogBounds.right - cardBounds.right
+
+        assertEquals("The preview card must be vertically centered in its dialog", dialogBounds.center.y, cardBounds.center.y, 2f)
+        assertEquals("The preview card must have symmetric side margins", leftMargin, rightMargin, 2f)
+    }
+
+    @Test
+    fun `opening a preview link dismisses the dialog before navigating`() {
+        val post = feedPost(42, "preview link target")
+        val body =
+            previewBody("open channel").copy(
+                nodes = listOf(RichNode.Paragraph(listOf(InlineNode.Link("open channel", "https://example.com/channel")))),
+            )
+        var previewOpen by mutableStateOf(true)
+        val actions = mutableListOf<String>()
+        composeRule.setContent {
+            PlazaTheme {
+                if (previewOpen) {
+                    PostPreviewOverlay(
+                        post = post,
+                        body = body,
+                        loading = false,
+                        loadFailed = false,
+                        onDismiss = {
+                            actions += "dismiss"
+                            previewOpen = false
+                        },
+                        onOpenPost = {},
+                        onOpenContentUrl = { actions += "open:$it" },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val linkNode = composeRule.onNodeWithText("open channel", useUnmergedTree = true)
+        val linkLayoutResults = mutableListOf<TextLayoutResult>()
+        linkNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(linkLayoutResults)
+        val linkLayout = linkLayoutResults.single()
+        val linkGlyphBounds = linkLayout.getBoundingBox(0)
+        linkNode.performTouchInput {
+            click(Offset(linkGlyphBounds.center.x, linkGlyphBounds.center.y))
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("dismiss", "open:https://example.com/channel"), actions)
+        composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
+    fun `long press in the Android feed opens preview without opening the thread`() {
+        val post = feedPost(42, "feed long-press target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed long-press target").performTouchInput {
+            down(center)
+            advanceEventTime(2_000)
+            up()
+        }
+
+        assertEquals("The real feed row must forward long-press to preview", 42L, previewPostId)
+        assertEquals("A long press must not fall through to normal thread navigation", 0, postClicks)
+    }
+
+    @Test
+    fun `short tap in the Android feed still opens the thread`() {
+        val post = feedPost(42, "feed tap target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed tap target").performClick()
+
+        assertEquals("A short tap must not show the preview", null, previewPostId)
+        assertEquals("A short tap must keep the existing thread-opening action", 1, postClicks)
+    }
+
+    @Test
+    fun `drag before the long-press threshold does not open preview or thread`() {
+        val post = feedPost(42, "feed drag target")
+        var previewPostId: Long? = null
+        var postClicks = 0
+        setScreen(
+            posts = listOf(post),
+            restoredAndroidControls = true,
+            onPostClick = { postClicks++ },
+            onPostPreview = { previewPostId = it.summary.postId },
+        )
+
+        composeRule.onNodeWithText("feed drag target").performTouchInput {
+            down(center)
+            advanceEventTime(100)
+            moveBy(Offset(80f, 0f), delayMillis = 100)
+            up()
+        }
+
+        assertEquals("A drag before long-press recognition must not preview a post", null, previewPostId)
+        assertEquals("A drag must not become a tap on release", 0, postClicks)
+    }
+
+    @Test
+    fun `preview body matches post title size when app reading size changes`() {
+        val text = "预览正文与标题字号一致。".repeat(16)
+        val body = previewBody(text)
+        var fontScale by mutableFloatStateOf(1f)
+        var previewStyleProbeLayout by mutableStateOf<TextLayoutResult?>(null)
+        composeRule.setContent {
+            PlazaTheme(fontScale = fontScale, frostedGlass = true) {
+                Column {
+                    Text("theme-size-probe", style = MaterialTheme.typography.bodyLarge)
+                    Text("post-title-size-probe", style = postCardTitleStyle())
+                    Text(
+                        text = "preview-style-probe",
+                        style = postPreviewBodyTextStyle(),
+                        onTextLayout = { previewStyleProbeLayout = it },
+                    )
+                    PostPreviewOverlay(
+                        post = feedPost(42, "preview font size"),
+                        body = body,
+                        loading = false,
+                        loadFailed = false,
+                        onDismiss = {},
+                        onOpenPost = {},
+                    )
+                }
+            }
+        }
+
+        val defaultThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
+        val defaultTitleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
+        val defaultBodyLayout = requireNotNull(previewStyleProbeLayout).layoutInput
+        val defaultSize = defaultBodyLayout.style.fontSize.value
+        composeRule.runOnIdle { fontScale = 1.5f }
+        val enlargedThemeSize = textLayoutOf("theme-size-probe").layoutInput.style.fontSize.value
+        val enlargedTitleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
+        val enlargedBodyLayout = requireNotNull(previewStyleProbeLayout).layoutInput
+        val enlargedSize = enlargedBodyLayout.style.fontSize.value
+
+        assertTrue("Theme typography should reflect the selected reading size: $defaultThemeSize -> $enlargedThemeSize", enlargedThemeSize > defaultThemeSize)
+        assertEquals(
+            "Preview body should match the post title at the default reading size",
+            defaultTitleSize,
+            defaultSize,
+            0.05f,
+        )
+        assertEquals(
+            "Preview body should match the post title after changing the app reading size",
+            enlargedTitleSize,
+            enlargedSize,
+            0.05f,
+        )
+    }
+
+    @Test
+    fun `rich content uses post title size for preview body style`() {
+        val text = "预览正文与标题字号一致。".repeat(16)
+        val body = previewBody(text)
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = true) {
+                Surface {
+                    Column {
+                        Text("post-title-size-probe", style = postCardTitleStyle())
+                        PostRichContent(
+                            nodes = body.nodes,
+                            onLinkClick = {},
+                            onImageClick = {},
+                            textStyle = postPreviewBodyTextStyle(),
+                            selectable = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        val titleSize = textLayoutOf("post-title-size-probe").layoutInput.style.fontSize.value
+        val layout = textLayoutOf(text).layoutInput
+        assertEquals("Rich content should use the same font size as the post title", titleSize, layout.style.fontSize.value, 0.05f)
+    }
+
+    @Test
+    fun `long press preview is gated off outside the Android shell`() {
+        var previewOpened = false
+        composeRule.setContent {
+            PlazaTheme {
+                PostRow(
+                    post = feedPost(42, "non-Android target"),
+                    onClick = {},
+                    onLongClick = { previewOpened = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("non-Android target").performTouchInput { longClick() }
+
+        assertEquals(false, previewOpened)
     }
 
     @Test
@@ -486,6 +821,75 @@ class PostListScreenTest {
     @Test
     fun `a feed with no previously displayed rows still renders its genuine empty state`() {
         setScreen(emptyList())
+        composeRule.onNodeWithText("这里还没有帖子").assertIsDisplayed()
+    }
+
+    @Test
+    fun `cold feed keeps its placeholder when the mediator is initially not loading and rows arrive`() {
+        var posts by mutableStateOf(emptyList<FeedPost>())
+        var mediatorRefresh by mutableStateOf<LoadState>(LoadState.NotLoading(false))
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = posts,
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                    mediatorRefresh = mediatorRefresh,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+        composeRule.runOnIdle { posts = listOf(feedPost(123, "first loaded post")) }
+        composeRule.onNodeWithText("first loaded post").assertIsDisplayed()
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `Android cold start keeps skeleton until the remote mediator is attached`() {
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = emptyList(),
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("这里还没有帖子").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun `mediator empty-state confirmation remains disabled without Android restored controls`() {
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = emptyList(),
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = PostListUiState(boards = boards),
+                    onPostClick = {},
+                    onBoardClick = {},
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    mediatorRefresh = LoadState.NotLoading(false),
+                )
+            }
+        }
+
         composeRule.onNodeWithText("这里还没有帖子").assertIsDisplayed()
     }
 

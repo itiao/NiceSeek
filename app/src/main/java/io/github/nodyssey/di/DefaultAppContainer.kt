@@ -15,6 +15,7 @@ import io.github.nodyssey.core.net.DynamicSignTransport
 import io.github.nodyssey.core.net.LiveProxyConfig
 import io.github.nodyssey.core.net.NodeSeekJsonClient
 import io.github.nodyssey.core.net.SiteTransportLifetime
+import io.github.nodyssey.core.net.SmartRoute
 import io.github.nodyssey.core.net.WebViewChallengeSolver
 import io.github.nodyssey.core.net.WebViewDohRoute
 import io.github.nodyssey.core.net.dnsOverHttpsResolvers
@@ -433,6 +434,19 @@ class DefaultAppContainer(
             .build().let(::ownClient)
     }
 
+    /** Race NodeSeek's Japan and west DoH endpoints without racing HTTP requests. */
+    private val smartRoute by lazy {
+        if (site != Site.NODESEEK) return@lazy null
+        val fresh = dohClient.newBuilder().cache(null).callTimeout(4, TimeUnit.SECONDS).build()
+        SmartRoute(
+            scope = appScope,
+            preferences = appContext.getSharedPreferences("nodeseek-route", Context.MODE_PRIVATE),
+            clock = clock,
+            network = { externalProxy.networkHandle },
+            resolver = dnsOverHttpsResolvers { fresh },
+        )
+    }
+
     /**
      * The resolver behind all three clients below.
      *
@@ -453,6 +467,7 @@ class DefaultAppContainer(
             onResolverChanged = connectionPool::evictAll,
             clock = clock,
             proxyActive = ::isDohPausedForProxy,
+            smartRoute = smartRoute,
         )
     }
 
@@ -474,6 +489,7 @@ class DefaultAppContainer(
                 canChooseRecordTypes = true,
                 canFallBackToSystem = true,
                 triesServersInOrder = true,
+                canOptimizeNodeSeekRoute = site == Site.NODESEEK,
             ),
             pausedForProxy = dohPolicy.pausedForProxy,
             webAssist = webAssistSettings,
@@ -538,6 +554,7 @@ class DefaultAppContainer(
             .connectionPool(connectionPool)
             // 加密 DNS, or the platform resolver while it is off — see [AppDns].
             .dns(appDns)
+            .apply { smartRoute?.let { eventListenerFactory(it) } }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             // A ProxySelector, not `.proxy(Proxy)`: consulted on every call rather than baked in once,
