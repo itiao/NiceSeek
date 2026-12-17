@@ -109,6 +109,8 @@ import io.github.nodyssey.ui.resources.doh_rank_first
 import io.github.nodyssey.ui.resources.doh_save
 import io.github.nodyssey.ui.resources.doh_server_add_title
 import io.github.nodyssey.ui.resources.doh_servers_title_ordered
+import io.github.nodyssey.ui.resources.doh_smart_route_hint
+import io.github.nodyssey.ui.resources.doh_smart_route_title
 import io.github.nodyssey.ui.resources.doh_test
 import io.github.nodyssey.ui.resources.doh_test_failure
 import io.github.nodyssey.ui.resources.doh_test_result
@@ -118,6 +120,10 @@ import io.github.nodyssey.ui.resources.doh_url_label
 import io.github.nodyssey.ui.resources.doh_url_placeholder
 import io.github.nodyssey.ui.resources.doh_url_required
 import io.github.nodyssey.ui.resources.doh_webview_hint
+import io.github.nodyssey.ui.resources.network_web_compat_hint
+import io.github.nodyssey.ui.resources.network_web_compat_title
+import io.github.nodyssey.ui.resources.web_recovery_hint
+import io.github.nodyssey.ui.resources.web_recovery_title
 import io.github.plaza.designsys.component.GroupedListItem
 import io.github.plaza.designsys.component.GroupedListItemSwitch
 import io.github.plaza.designsys.component.GroupedRow
@@ -164,6 +170,9 @@ fun DohSettingsRoute(
         onAddServer = viewModel::addServer,
         onIncludeIPv6Change = viewModel::setIncludeIPv6,
         onFallbackChange = viewModel::setFallbackToSystem,
+        onWebRecoveryChange = viewModel::setWebRecovery,
+        onWebCompatChange = viewModel::setWebCompat,
+        onSmartRouteChange = viewModel::setSmartRoute,
         onSave = viewModel::save,
         onTest = viewModel::test,
         modifier = modifier,
@@ -186,8 +195,10 @@ fun DohSettingsRoute(
 /**
  * 加密 DNS — which servers turn a hostname into an address for the app's own requests.
  *
- * Everything below the master switch is dimmed and inert while it is off, the same treatment
- * [ProxySettingsScreen] and [NotificationSettingsScreen] give the settings behind theirs.
+ * The DNS controls below the master switch are dimmed and inert while it is off, the same treatment
+ * [ProxySettingsScreen] and [NotificationSettingsScreen] give the settings behind theirs. The
+ * optional web-recovery controls are independent: they change how blocked reads are retried, not how
+ * hostnames are resolved.
  *
  * Where the platform tries servers in turn (`DohCapabilities.triesServersInOrder`), the list is 6f's:
  * a box to tick each server, the ticked ones on top in the order they are asked, dragged by a handle.
@@ -211,6 +222,9 @@ fun DohSettingsScreen(
     onAddServer: () -> Unit,
     onIncludeIPv6Change: (Boolean) -> Unit,
     onFallbackChange: (Boolean) -> Unit,
+    onWebRecoveryChange: (Boolean) -> Unit = {},
+    onWebCompatChange: (Boolean) -> Unit = {},
+    onSmartRouteChange: (Boolean) -> Unit = {},
     onSave: () -> Unit,
     onTest: () -> Unit,
     modifier: Modifier = Modifier,
@@ -259,6 +273,31 @@ fun DohSettingsScreen(
                 )
             }
 
+            if (state.webAssistAvailable) {
+                SettingsGroup {
+                    GroupedRow(
+                        title = stringResource(Res.string.web_recovery_title),
+                        subtitle = stringResource(Res.string.web_recovery_hint),
+                        first = true,
+                        last = !state.webRecovery,
+                        checked = state.webRecovery,
+                        onCheckedChange = onWebRecoveryChange,
+                        trailing = { GroupedListItemSwitch(checked = state.webRecovery) },
+                    )
+                    if (state.webRecovery) {
+                        GroupedRow(
+                            title = stringResource(Res.string.network_web_compat_title),
+                            subtitle = stringResource(Res.string.network_web_compat_hint),
+                            first = false,
+                            last = true,
+                            checked = state.webCompat,
+                            onCheckedChange = onWebCompatChange,
+                            trailing = { GroupedListItemSwitch(checked = state.webCompat) },
+                        )
+                    }
+                }
+            }
+
             // No alpha over the block: every control in it takes `enabled` and dims itself.
             Column(verticalArrangement = Arrangement.spacedBy(SettingsItemGap)) {
                 SectionLabel(
@@ -287,13 +326,26 @@ fun DohSettingsScreen(
                 // disabled. See [io.github.nodyssey.data.dns.DohCapabilities].
                 val canChooseRecordTypes = state.capabilities.canChooseRecordTypes
                 val canFallBack = state.capabilities.canFallBackToSystem
-                if (canChooseRecordTypes || canFallBack) {
+                val canChooseRoute = state.capabilities.canOptimizeNodeSeekRoute && state.toConfig().smartRouteEligible
+                if (canChooseRoute || canChooseRecordTypes || canFallBack) {
                     SettingsGroup {
+                        if (canChooseRoute) {
+                            GroupedRow(
+                                title = stringResource(Res.string.doh_smart_route_title),
+                                subtitle = stringResource(Res.string.doh_smart_route_hint),
+                                first = true,
+                                last = !canChooseRecordTypes && !canFallBack,
+                                enabled = active,
+                                checked = state.smartRoute,
+                                onCheckedChange = onSmartRouteChange,
+                                trailing = { GroupedListItemSwitch(checked = state.smartRoute, enabled = active) },
+                            )
+                        }
                         if (canChooseRecordTypes) {
                             GroupedRow(
                                 title = stringResource(Res.string.doh_ipv6_title),
                                 subtitle = stringResource(Res.string.doh_ipv6_hint),
-                                first = true,
+                                first = !canChooseRoute,
                                 last = !canFallBack,
                                 enabled = active,
                                 checked = state.includeIPv6,
@@ -305,7 +357,7 @@ fun DohSettingsScreen(
                             GroupedRow(
                                 title = stringResource(Res.string.doh_fallback_title),
                                 subtitle = stringResource(Res.string.doh_fallback_hint),
-                                first = !canChooseRecordTypes,
+                                first = !canChooseRoute && !canChooseRecordTypes,
                                 last = true,
                                 enabled = active,
                                 checked = state.fallbackToSystem,
@@ -740,6 +792,9 @@ private fun DohSettingsPreview() {
             onAddServer = {},
             onIncludeIPv6Change = {},
             onFallbackChange = {},
+            onWebRecoveryChange = {},
+            onWebCompatChange = {},
+            onSmartRouteChange = {},
             onSave = {},
             onTest = {},
         )

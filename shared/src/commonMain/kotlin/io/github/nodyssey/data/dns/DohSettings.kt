@@ -100,6 +100,7 @@ fun List<DohServer>.nextCustomId(): String {
 }
 
 private const val CUSTOM_ID_PREFIX = "custom-"
+private const val JAPAN_RESOLVER_URL = "https://resolver-jp.weishiair.de/dns-query"
 
 /**
  * 加密 DNS — how the app's own HTTP clients turn a hostname into an address.
@@ -124,6 +125,7 @@ data class DohConfig(
     val servers: List<DohServer> = DefaultDohServers,
     val includeIPv6: Boolean = true,
     val fallbackToSystem: Boolean = false,
+    val smartRoute: Boolean = true,
 ) {
     /**
      * The servers a lookup goes to, in the order it tries them: the next is asked only when the one
@@ -133,6 +135,23 @@ data class DohConfig(
      * first of these and nothing else; its screen lets only one be ticked.
      */
     val chain: List<DohServer> get() = servers.filter { it.checked && it.isUsable }
+
+    /** Only NodeSeek's HTTPS transport uses this pair; ordinary DNS keeps the user's [chain]. */
+    private val smartRouteCandidates: List<String>
+        get() {
+            if (!enabled) return emptyList()
+            val selected = servers.singleOrNull { it.checked } ?: return emptyList()
+            if (!selected.bootstrapOverride.isNullOrBlank()) return emptyList()
+            val west = DohProvider.WEISHIAIR.url
+            return when (selected.url) {
+                west -> listOf(west, JAPAN_RESOLVER_URL)
+                JAPAN_RESOLVER_URL -> listOf(JAPAN_RESOLVER_URL, west)
+                else -> emptyList()
+            }
+        }
+
+    val smartRouteEligible: Boolean get() = smartRouteCandidates.isNotEmpty()
+    val smartRouteResolvers: List<String> get() = if (smartRoute) smartRouteCandidates else emptyList()
 }
 
 /** Whether lookups should go to [DohConfig.chain] right now. The counterpart of `ProxyConfig.routes`. */
@@ -236,6 +255,7 @@ private object DohKeys {
     val SERVERS = stringPreferencesKey("servers")
     val INCLUDE_IPV6 = booleanPreferencesKey("include_ipv6")
     val FALLBACK_TO_SYSTEM = booleanPreferencesKey("fallback_to_system")
+    val SMART_ROUTE = booleanPreferencesKey("smart_route")
 
     // What a build that offered one server at a time wrote. Read once, into [SERVERS], and removed by
     // the next save.
@@ -277,6 +297,7 @@ class DataStoreDohSettings(
                 servers = preferences[DohKeys.SERVERS]?.let(::decodeServers) ?: legacyServers(preferences),
                 includeIPv6 = preferences[DohKeys.INCLUDE_IPV6] != false,
                 fallbackToSystem = preferences[DohKeys.FALLBACK_TO_SYSTEM] == true,
+                smartRoute = preferences[DohKeys.SMART_ROUTE] != false,
             )
         }
 
@@ -290,6 +311,7 @@ class DataStoreDohSettings(
             preferences[DohKeys.SERVERS] = encodeServers(config.servers)
             preferences[DohKeys.INCLUDE_IPV6] = config.includeIPv6
             preferences[DohKeys.FALLBACK_TO_SYSTEM] = config.fallbackToSystem
+            preferences[DohKeys.SMART_ROUTE] = config.smartRoute
             preferences.remove(DohKeys.LEGACY_PROVIDER)
             preferences.remove(DohKeys.LEGACY_CUSTOM_URL)
             preferences.remove(DohKeys.LEGACY_CUSTOM_BOOTSTRAP)
