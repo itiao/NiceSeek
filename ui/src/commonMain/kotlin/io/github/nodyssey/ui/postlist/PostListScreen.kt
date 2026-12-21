@@ -95,6 +95,7 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
@@ -655,6 +656,9 @@ fun PostListScreen(
      */
     var showPageSheet by remember { mutableStateOf(false) }
     val showPageBar = state.pageBarEnabled && state.totalPages > 1 && posts.itemCount > 0
+    // Android only needs shared-element keys on the row opening the thread; registering every
+    // Paging row adds avoidable lookahead work during ordinary feed scrolling.
+    var transitionPostId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     /*
      * The page the reader is looking at, which on an appending list is not the page most recently
@@ -917,6 +921,7 @@ fun PostListScreen(
                     .liquidGlassBackdropSource(feedBackdrop),
             ) { index ->
                 val board = boards.getOrNull(index) ?: return@HorizontalPager
+                val boardSharesThread = index == pagerState.settledPage && !pagerState.isScrollInProgress
                 BoardFeed(
                     board = board,
                     posts = postsFor(board.slug),
@@ -924,11 +929,17 @@ fun PostListScreen(
                     feedStates = feedStates,
                     feedSort = state.sort,
                     preserveEmptyFeedOnAndroidReattach = restoredAndroidControls,
-                    onPostClick = onPostClick,
+                    transitionPostId = transitionPostId,
+                    onPostClick = { post ->
+                        if (restoredAndroidControls && boardSharesThread) {
+                            transitionPostId = post.summary.postId
+                        }
+                        onPostClick(post)
+                    },
                     onPostPreview = onPostPreview,
                     // Pager prefetch can compose the same post in neighbouring boards. Only the
                     // settled page may pair with the thread; hidden rows must not claim its keys.
-                    sharedWithThread = index == pagerState.settledPage && !pagerState.isScrollInProgress,
+                    sharedWithThread = boardSharesThread,
                     onSignInClick = onSignInClick,
                     onRecoverInBrowser = onRecoverInBrowser,
                     onBrowseElsewhere = { onBoardClick(null) },
@@ -1020,6 +1031,7 @@ private fun BoardFeed(
     onPostClick: (FeedPost) -> Unit,
     onPostPreview: (FeedPost) -> Unit,
     sharedWithThread: Boolean,
+    transitionPostId: Long?,
     onSignInClick: () -> Unit,
     onRecoverInBrowser: (String) -> Unit,
     onBrowseElsewhere: () -> Unit,
@@ -1037,6 +1049,9 @@ private fun BoardFeed(
     val pullToRefreshState = rememberPullToRefreshState()
     val sourceRefreshState = posts.loadState.source.refresh
     val mediatorRefreshState = posts.loadState.mediator?.refresh
+    // Read the selected id once per board feed. Android rows receive a Boolean instead of each
+    // subscribing to this CompositionLocal; other platforms keep the existing per-row behavior.
+    val selectedPostId = if (restoredAndroidControls) LocalSelectedPostId.current else null
     var hasDisplayedRows by remember(feedStates, board.slug, feedSort) {
         mutableStateOf(feedStates.hasDisplayedPosts(board.slug, feedSort))
     }
@@ -1232,16 +1247,37 @@ private fun BoardFeed(
                     ),
                     verticalArrangement = Arrangement.spacedBy(LayerCardGap),
                 ) {
+                    val pagingContentType = posts.itemContentType { if (it.summary.isPinned) "pinned" else "post" }
                     items(
                         count = posts.itemCount,
                         key = posts.itemKey { it.summary.postId },
+                        // The Android first row has a refresh-overlay wrapper; later rows can reuse
+                        // pinned/post types. Keep the common iOS path on its existing default type.
+                        contentType = { index ->
+                            if (!restoredAndroidControls) {
+                                null
+                            } else if (index == 0) {
+                                "first-feed-row"
+                            } else {
+                                pagingContentType(index)
+                            }
+                        },
                     ) { index ->
                         val post = posts[index]
+                        val selected =
+                            if (restoredAndroidControls) {
+                                post?.summary?.postId?.let { it == selectedPostId } == true
+                            } else {
+                                null
+                            }
+                        val rowSharedWithThread =
+                            sharedWithThread &&
+                                (!restoredAndroidControls || post?.summary?.postId?.let { it == transitionPostId } == true)
                         if (restoredAndroidControls && index == 0) {
                             // Only the first row can host this centered refresh indicator.
                             // Avoid an otherwise empty Box around every visible Paging row.
                             Box(Modifier.fillMaxWidth()) {
-                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                                FeedListRowContent(post, onPostClick, onPostPreview, rowSharedWithThread, selected)
                                 if (refreshState is LoadState.Loading) {
                                     Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                                         Surface(
@@ -1262,15 +1298,18 @@ private fun BoardFeed(
                                 }
                             }
                         } else if (restoredAndroidControls) {
-                            FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                            FeedListRowContent(post, onPostClick, onPostPreview, rowSharedWithThread, selected)
                         } else {
                             Box(Modifier.fillMaxWidth()) {
-                                FeedListRowContent(post, onPostClick, onPostPreview, sharedWithThread)
+                                FeedListRowContent(post, onPostClick, onPostPreview, rowSharedWithThread, selected)
                             }
                         }
                     }
                     if (appendState is LoadState.Loading) {
-                        item(key = "append-spinner") { AppendSpinner() }
+                        item(
+                            key = "append-spinner",
+                            contentType = if (restoredAndroidControls) "append-spinner" else null,
+                        ) { AppendSpinner() }
                     }
                 }
             }
@@ -1284,6 +1323,7 @@ private fun FeedListRowContent(
     onPostClick: (FeedPost) -> Unit,
     onPostPreview: (FeedPost) -> Unit,
     sharedWithThread: Boolean,
+    selected: Boolean?,
 ) {
     // Null is a counted row outside the loaded window, not a missing row; keep its placeholder
     // at the stable index so later items do not jump when Paging fills it.
@@ -1296,6 +1336,7 @@ private fun FeedListRowContent(
                 onClick = { onPostClick(post) },
                 onLongClick = if (LocalRestoredAndroidControls.current) ({ onPostPreview(post) }) else null,
                 sharedWithThread = sharedWithThread,
+                selected = selected,
             )
     }
 }
@@ -1932,6 +1973,7 @@ internal fun PostRow(
      * moment is a state the shared-element machinery has no answer for.
      */
     sharedWithThread: Boolean = false,
+    selected: Boolean? = null,
 ) {
     val summary = post.summary
     val compact = LocalDisplayDensity.current == DisplayDensity.COMPACT
@@ -1948,7 +1990,7 @@ internal fun PostRow(
         containerColor = readMarkCardColor(post.isRead),
         contentPadding = if (compact) CompactPostCardPadding else PostCardPadding,
         verticalArrangement = Arrangement.spacedBy(if (compact) CompactPostCardLineGap else PostCardLineGap),
-        selected = LocalSelectedPostId.current == summary.postId,
+        selected = selected ?: (LocalSelectedPostId.current == summary.postId),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
