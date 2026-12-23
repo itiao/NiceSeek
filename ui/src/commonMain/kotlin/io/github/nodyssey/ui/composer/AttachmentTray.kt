@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,10 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.github.nodyssey.data.composer.ImageAttachment
+import io.github.nodyssey.data.composer.ImageUploadDiagnostic
 import io.github.nodyssey.data.composer.UploadFailure
 import io.github.nodyssey.data.composer.UploadStatus
 import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.resources.Res
+import io.github.nodyssey.ui.resources.action_done
 import io.github.nodyssey.ui.resources.composer_image_failed
 import io.github.nodyssey.ui.resources.composer_image_failed_count
 import io.github.nodyssey.ui.resources.composer_image_failed_reason
@@ -55,6 +61,12 @@ import io.github.nodyssey.ui.resources.composer_image_uploaded
 import io.github.nodyssey.ui.resources.composer_image_uploading
 import io.github.nodyssey.ui.resources.composer_image_waiting
 import io.github.nodyssey.ui.resources.composer_upload_challenge
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_bytes
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_copied
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_copy
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_hash
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_open
+import io.github.nodyssey.ui.resources.composer_upload_diagnostic_title
 import io.github.nodyssey.ui.resources.composer_upload_invalid_key
 import io.github.nodyssey.ui.resources.composer_upload_network
 import io.github.nodyssey.ui.resources.composer_upload_not_configured
@@ -63,6 +75,7 @@ import io.github.plaza.designsys.component.ImageFallback
 import io.github.plaza.designsys.component.PlazaIcon
 import io.github.plaza.designsys.component.PlazaIcons
 import io.github.plaza.designsys.component.TonalTag
+import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalPlazaLayers
 import io.github.plaza.designsys.theme.Spacing
@@ -116,6 +129,7 @@ fun AttachmentTray(
     modifier: Modifier = Modifier,
 ) {
     if (attachments.isEmpty()) return
+    var selectedDiagnostic by remember { mutableStateOf<ImageUploadDiagnostic?>(null) }
     Row(
         modifier = modifier
             .horizontalScroll(rememberScrollState())
@@ -127,8 +141,12 @@ fun AttachmentTray(
                 attachment = attachment,
                 onRemove = { onRemove(attachment) },
                 onRetry = { onRetry(attachment) },
+                onShowDiagnostic = { selectedDiagnostic = attachment.uploadDiagnostic },
             )
         }
+    }
+    selectedDiagnostic?.let { diagnostic ->
+        UploadDiagnosticDialog(diagnostic = diagnostic, onDismiss = { selectedDiagnostic = null })
     }
 }
 
@@ -137,6 +155,7 @@ private fun AttachmentCell(
     attachment: ImageAttachment,
     onRemove: () -> Unit,
     onRetry: () -> Unit,
+    onShowDiagnostic: () -> Unit,
 ) {
     val failed = attachment.status == UploadStatus.FAILED
     val retryDescription = stringResource(Res.string.composer_image_retry_one, attachment.name)
@@ -217,6 +236,12 @@ private fun AttachmentCell(
             onClick = onRemove,
             modifier = Modifier.align(Alignment.TopEnd).padding(BadgeInset),
         )
+        if (attachment.uploadDiagnostic != null) {
+            DiagnosticBadge(
+                onClick = onShowDiagnostic,
+                modifier = Modifier.align(Alignment.BottomStart).padding(BadgeInset),
+            )
+        }
     }
 }
 
@@ -307,6 +332,66 @@ private fun RemoveBadge(
             modifier = Modifier.size(12.dp),
         )
     }
+}
+
+@Composable
+private fun DiagnosticBadge(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(Res.string.composer_upload_diagnostic_open)
+    Box(
+        modifier = modifier
+            .size(BadgeSize)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("i", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun UploadDiagnosticDialog(
+    diagnostic: ImageUploadDiagnostic,
+    onDismiss: () -> Unit,
+) {
+    val copy = rememberClipboardCopy()
+    val copiedText = stringResource(Res.string.composer_upload_diagnostic_copied)
+    val copyPayload = "${diagnostic.byteCount}\n${diagnostic.sha256}"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.composer_upload_diagnostic_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(stringResource(Res.string.composer_upload_diagnostic_bytes))
+                SelectionContainer {
+                    Text(diagnostic.byteCount.toString(), fontFamily = FontFamily.Monospace)
+                }
+                Text(stringResource(Res.string.composer_upload_diagnostic_hash))
+                SelectionContainer {
+                    Text(
+                        diagnostic.sha256.chunked(16).joinToString("\n"),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                copy("image", copyPayload, copiedText)
+                onDismiss()
+            }) {
+                Text(stringResource(Res.string.composer_upload_diagnostic_copy))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_done)) }
+        },
+    )
 }
 
 @Composable

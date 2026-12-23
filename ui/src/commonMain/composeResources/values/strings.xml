@@ -149,6 +149,12 @@
     <string name="composer_image_retry_one">重试上传 %1$s</string>
     <string name="composer_image_failed_count">%1$d 张图片上传失败</string>
     <string name="composer_image_default_name">图片</string>
+    <string name="composer_upload_diagnostic_open">查看上传字节诊断</string>
+    <string name="composer_upload_diagnostic_title">上传前字节诊断</string>
+    <string name="composer_upload_diagnostic_bytes">实际上传字节数</string>
+    <string name="composer_upload_diagnostic_hash">完整 SHA-256</string>
+    <string name="composer_upload_diagnostic_copy">复制字节数与 SHA-256</string>
+    <string name="composer_upload_diagnostic_copied">上传字节诊断已复制</string>
 
     <!-- Emoji panel: five groups, matching the site's own editor -->
     <string name="composer_emoji_group_acn">AC娘</string>

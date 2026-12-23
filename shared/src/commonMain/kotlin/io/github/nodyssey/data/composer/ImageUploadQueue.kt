@@ -72,6 +72,7 @@ class ImageUploadQueue(
                         progress = 0f,
                         failure = null,
                         errorDetail = null,
+                        uploadDiagnostic = null,
                     )
                 } else {
                     attachment
@@ -90,6 +91,7 @@ class ImageUploadQueue(
                         progress = 0f,
                         failure = null,
                         errorDetail = null,
+                        uploadDiagnostic = null,
                     )
                 } else {
                     attachment
@@ -112,9 +114,15 @@ class ImageUploadQueue(
                 val next = _attachments.value.firstOrNull { it.status == UploadStatus.WAITING } ?: break
                 mutate(next.id) { it.copy(status = UploadStatus.UPLOADING, progress = 0f) }
                 val result = runCatchingExceptCancellation {
-                    uploader.upload(next) { progress ->
-                        mutate(next.id) { it.copy(progress = progress.coerceIn(0f, 1f)) }
-                    }
+                    uploader.upload(
+                        attachment = next,
+                        onProgress = { progress ->
+                            mutate(next.id) { it.copy(progress = progress.coerceIn(0f, 1f)) }
+                        },
+                        onPrepared = { diagnostic ->
+                            mutate(next.id) { it.copy(uploadDiagnostic = diagnostic) }
+                        },
+                    )
                 }
                 // Dismissed while it was in flight: neither outcome belongs on screen any more.
                 if (_attachments.value.none { it.id == next.id }) continue

@@ -17,6 +17,13 @@ enum class UploadStatus { WAITING, UPLOADING, UPLOADED, FAILED }
  */
 enum class UploadFailure { NOT_CONFIGURED, INVALID_KEY, REJECTED, CHALLENGE, NETWORK, UNKNOWN }
 
+/** Byte count and full SHA-256 of the exact prepared payload, held only with its live attachment. */
+@Immutable
+data class ImageUploadDiagnostic(
+    val byteCount: Long,
+    val sha256: String,
+)
+
 internal fun Throwable.toUploadFailure(): UploadFailure =
     when ((this as? ImageHostException)?.error) {
         ImageHostError.NotConfigured -> UploadFailure.NOT_CONFIGURED
@@ -52,6 +59,8 @@ data class ImageAttachment(
     val failure: UploadFailure? = null,
     /** The host's own sentence, when it gave one — more specific than [failure] can be. */
     val errorDetail: String? = null,
+    /** Android's pre-request byte fingerprint; never persisted and cleared when retried or removed. */
+    val uploadDiagnostic: ImageUploadDiagnostic? = null,
 ) {
     /**
      * What gets inserted into the body — and, on removal, deleted from it again.
@@ -84,6 +93,13 @@ fun interface ImageUploader {
         attachment: ImageAttachment,
         onProgress: (Float) -> Unit,
     ): String
+
+    /** Implementations that can inspect the prepared payload call [onPrepared] before network I/O. */
+    suspend fun upload(
+        attachment: ImageAttachment,
+        onProgress: (Float) -> Unit,
+        onPrepared: (ImageUploadDiagnostic) -> Unit,
+    ): String = upload(attachment, onProgress)
 }
 
 /**
@@ -101,12 +117,20 @@ fun interface ImageUploader {
 class ImageHostUploader(
     private val repository: ImageHostRepository,
     private val preparer: ImagePreparer,
+    private val diagnosePreparedBytes: ((ByteArray) -> ImageUploadDiagnostic)? = null,
 ) : ImageUploader {
     override suspend fun upload(
         attachment: ImageAttachment,
         onProgress: (Float) -> Unit,
+    ): String = upload(attachment, onProgress, onPrepared = {})
+
+    override suspend fun upload(
+        attachment: ImageAttachment,
+        onProgress: (Float) -> Unit,
+        onPrepared: (ImageUploadDiagnostic) -> Unit,
     ): String {
         val prepared = preparer.prepare(attachment.source, attachment.name)
+        diagnosePreparedBytes?.invoke(prepared.bytes)?.let(onPrepared)
         return repository.upload(prepared, onProgress).url
     }
 }

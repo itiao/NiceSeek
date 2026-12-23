@@ -153,6 +153,7 @@ import io.github.nodyssey.platform.addAndroidBrotliSupport
 import io.github.nodyssey.platform.customTabsProvider
 import io.github.nodyssey.platform.defaultBrowser
 import io.github.nodyssey.platform.deviceIdentity
+import io.github.nodyssey.platform.imageUploadByteDiagnostic
 import io.github.nodyssey.platform.networkSnapshot
 import io.github.nodyssey.platform.webViewProvider
 import io.github.nodyssey.ui.login.WebViewNetworkState
@@ -1052,7 +1053,11 @@ class DefaultAppContainer(
     private val imagePreparer: ImagePreparer by lazy { DefaultImagePreparer(appContext, dispatchers) }
 
     override val imageUploader: ImageUploader by lazy {
-        ImageHostUploader(repository = imageHostRepository, preparer = imagePreparer)
+        ImageHostUploader(
+            repository = imageHostRepository,
+            preparer = imagePreparer,
+            diagnosePreparedBytes = ::imageUploadByteDiagnostic,
+        )
     }
 
     override val stickerLibrary: StickerLibrary by lazy {
