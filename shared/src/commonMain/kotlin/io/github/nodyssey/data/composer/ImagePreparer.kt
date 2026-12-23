@@ -13,24 +13,21 @@ interface ImagePreparer {
     suspend fun prepare(source: String, displayName: String): ImageHostUpload
 
     /**
-     * The picked file's own bytes, untouched — 表情's 保留原图. [prepare] re-encodes a still to WebP
-     * (JPEG on iOS) and only spares a GIF, so an animated WebP would go out as its first frame; a
-     * sticker is a few kilobytes and is worth sending as it is. A file that is not one of the
-     * formats a browser draws — HEIC above all — goes through [prepare] after all; see
-     * [originalUpload].
+     * The picked file's own bytes, untouched — 表情's 保留原图. On Android, [prepare] also preserves
+     * source bytes for post and reply attachments. [originalUpload] derives a browser-friendly MIME
+     * type and extension for common image signatures; when it cannot identify a format, the platform
+     * implementation can still retain the bytes and use the provider MIME type instead.
      */
     suspend fun original(source: String, displayName: String): ImageHostUpload
 }
 
 /**
  * [bytes] read as whatever their magic number says, with [displayName] given the matching
- * extension — or null when they are none of GIF, PNG, JPEG and WebP, for the caller to re-encode
- * through [ImagePreparer.prepare] instead.
+ * extension — or null when they are none of GIF, PNG, JPEG and WebP, so the caller can retain the
+ * bytes and use the source MIME type rather than guessing.
  *
- * Null rather than the bytes as an octet stream because 保留原图 is on by default and the camera's
- * own format is HEIC on an iPhone and on many Android phones: kept as it is, that is a file the host
- * stores as `.HEIC` and a browser does not draw, so the sticker is broken in every post that uses
- * it. Only the four formats a web page shows are worth keeping untouched.
+ * This helper only identifies formats a browser commonly displays. It does not change [bytes]; the
+ * platform preparer decides how to label an unrecognized file while preserving the original input.
  */
 fun originalUpload(bytes: ByteArray, displayName: String): ImageHostUpload? {
     val (mime, extension) = sniffImageType(bytes) ?: return null

@@ -105,11 +105,10 @@ fun interface ImageUploader {
 /**
  * Uploads to whichever host 图床设置 has selected.
  *
- * Two steps, and the first is the one that matters on a phone: [ImagePreparer] decodes the picked
- * URI at a bounded size and re-encodes it, so a 12-megapixel camera photo goes out as a few hundred
- * kilobytes instead of eight megabytes of someone's mobile data. Every host here would take the
- * original — their caps run from 5 MB to 100 MB — but nobody wants to spend a minute uploading a
- * forum reply, and the self-hosted ones are paying for that bandwidth themselves.
+ * Two steps: [ImagePreparer] reads the picked URI into the payload for the selected host. On Android,
+ * post and reply attachments keep their source bytes exactly; the preparer does not decode, resize,
+ * compress or transcode them. The diagnostic, when enabled, fingerprints the same [ByteArray] later
+ * handed to [ImageHostRepository.upload].
  *
  * Which host it is stays behind [ImageHostRepository]. This class does not branch on it, and neither
  * does anything above it.

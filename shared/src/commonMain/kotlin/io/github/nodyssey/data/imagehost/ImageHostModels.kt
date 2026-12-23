@@ -1,6 +1,6 @@
 package io.github.nodyssey.data.imagehost
 
-/** An image, ready to go out: already decoded, resized and re-encoded by [ImagePreparer]. */
+/** An upload payload containing the bytes, name and MIME type produced by the platform preparer. */
 data class ImageHostUpload(
     val bytes: ByteArray,
     val fileName: String,
