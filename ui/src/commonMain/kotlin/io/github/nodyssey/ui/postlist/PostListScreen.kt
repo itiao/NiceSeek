@@ -371,7 +371,12 @@ fun PostListScreen(
      */
     val boards = state.boards
     val selectedIndex = boards.indexOfFirst { it.slug == state.categorySlug }.coerceAtLeast(0)
-    val pagerState = rememberPagerState(initialPage = selectedIndex) { boards.size }
+    val androidBoardLoop = LocalRestoredAndroidControls.current && boards.size > 1
+    val pagerState = rememberPagerState(
+        initialPage = boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop),
+    ) {
+        boardPagerPageCount(boards.size, androidBoardLoop)
+    }
 
     /*
      * The selected board's rows and its place in them: what the chrome around the pager is about —
@@ -400,13 +405,15 @@ fun PostListScreen(
     val currentBoards by rememberUpdatedState(boards)
     val currentSlug by rememberUpdatedState(state.categorySlug)
     val currentOnBoardClick by rememberUpdatedState(onBoardClick)
+    val currentAndroidBoardLoop by rememberUpdatedState(androidBoardLoop)
     LaunchedEffect(pagerState) {
         pagerState.collectPagesAtRest { page ->
             // Coming to rest where the selection already is says nothing — that is every first
             // composition, and every page this effect was the one to move.
-            currentBoards.getOrNull(page)?.takeIf { it.slug != currentSlug }?.let {
-                currentOnBoardClick(it.slug)
-            }
+            boardPagerBoardIndex(page, currentBoards.size, currentAndroidBoardLoop)
+                ?.let { currentBoards.getOrNull(it) }
+                ?.takeIf { it.slug != currentSlug }
+                ?.let { currentOnBoardClick(it.slug) }
         }
     }
 
@@ -415,7 +422,9 @@ fun PostListScreen(
      * with the screen. Only a step to the immediate neighbour is animated — a tap on a distant pill
      * would otherwise fly through every board between the two, fetching each on the way past.
      */
-    LaunchedEffect(selectedIndex) { pagerState.settleOn(selectedIndex) }
+    LaunchedEffect(selectedIndex, androidBoardLoop) {
+        pagerState.settleOn(boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop))
+    }
 
     val directionThresholdPx = with(LocalDensity.current) { NavigationDirectionThreshold.toPx() }
     val currentOnNavigationBarHiddenChanged by
@@ -835,11 +844,16 @@ fun PostListScreen(
                                     // only lands when the swipe settles — see above — and the strip waiting for it
                                     // lit the new pill a beat after the page had arrived. 综合 is a page whose slug
                                     // is null, so only a page that does not exist falls back to the selection.
-                                    highlightedSlug =
-                                    if (pagerState.targetPage in currentState.boards.indices) {
-                                        currentState.boards[pagerState.targetPage].slug
-                                    } else {
-                                        currentState.categorySlug
+                                    highlightedSlug = boardPagerBoardIndex(
+                                        pagerState.targetPage,
+                                        currentState.boards.size,
+                                        androidBoardLoop,
+                                    ).let { boardIndex ->
+                                        if (boardIndex == null) {
+                                            currentState.categorySlug
+                                        } else {
+                                            currentState.boards[boardIndex].slug
+                                        }
                                     },
                                     onBoardClick = onBoardClick,
                                     onArrangementChange = onArrangementChange,
@@ -910,13 +924,26 @@ fun PostListScreen(
             HorizontalPager(
                 state = pagerState,
                 // Keyed by board, so parking one or dragging it up the strip moves its page with it
-                // rather than handing its rows to whichever board inherited the index.
-                key = { index -> boards.getOrNull(index)?.slug ?: FRONT_PAGE_KEY },
+                // rather than handing its rows to whichever board inherited the index. The two
+                // Android-only edge pages get their own keys because they mirror real boards.
+                key = { page ->
+                    when {
+                        androidBoardLoop && page == 0 -> BOARD_PAGER_PREVIOUS_SENTINEL_KEY
+
+                        androidBoardLoop && page == boards.size + 1 -> BOARD_PAGER_NEXT_SENTINEL_KEY
+
+                        else -> boardPagerBoardIndex(page, boards.size, androidBoardLoop)
+                            ?.let { boards[it].slug ?: FRONT_PAGE_KEY }
+                            ?: page
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .liquidGlassBackdropSource(feedBackdrop),
-            ) { index ->
-                val board = boards.getOrNull(index) ?: return@HorizontalPager
+            ) { page ->
+                val boardIndex = boardPagerBoardIndex(page, boards.size, androidBoardLoop)
+                    ?: return@HorizontalPager
+                val board = boards.getOrNull(boardIndex) ?: return@HorizontalPager
                 BoardFeed(
                     board = board,
                     posts = postsFor(board.slug),
@@ -928,7 +955,7 @@ fun PostListScreen(
                     onPostPreview = onPostPreview,
                     // Pager prefetch can compose the same post in neighbouring boards. Only the
                     // settled page may pair with the thread; hidden rows must not claim its keys.
-                    sharedWithThread = index == pagerState.settledPage && !pagerState.isScrollInProgress,
+                    sharedWithThread = page == pagerState.settledPage && !pagerState.isScrollInProgress,
                     onSignInClick = onSignInClick,
                     onRecoverInBrowser = onRecoverInBrowser,
                     onBrowseElsewhere = { onBoardClick(null) },
@@ -1000,6 +1027,30 @@ fun PostListScreen(
         )
     }
 }
+
+private fun boardPagerPageCount(boardCount: Int, androidLoop: Boolean): Int =
+    boardCount + if (androidLoop && boardCount > 1) 2 else 0
+
+private fun boardPagerPageForIndex(index: Int, boardCount: Int, androidLoop: Boolean): Int {
+    if (boardCount <= 0) return 0
+    val safeIndex = index.coerceIn(0, boardCount - 1)
+    return safeIndex + if (androidLoop && boardCount > 1) 1 else 0
+}
+
+/** Maps the two Android edge pages back to the last and first real boards. */
+private fun boardPagerBoardIndex(page: Int, boardCount: Int, androidLoop: Boolean): Int? {
+    if (boardCount <= 0) return null
+    if (!androidLoop || boardCount <= 1) return page.takeIf { it in 0 until boardCount }
+    return when (page) {
+        0 -> boardCount - 1
+        boardCount + 1 -> 0
+        in 1..boardCount -> page - 1
+        else -> null
+    }
+}
+
+private const val BOARD_PAGER_PREVIOUS_SENTINEL_KEY = Int.MIN_VALUE
+private const val BOARD_PAGER_NEXT_SENTINEL_KEY = Int.MIN_VALUE + 1
 
 /**
  * One board, as one page of the pager: its rows, or whatever it has instead of them.

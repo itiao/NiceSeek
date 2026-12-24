@@ -625,7 +625,37 @@ class PostListScreenTest {
         }
     }
 
-    /** There is nothing before 综合 to swipe to, and the pager simply springs back. */
+    @Test
+    fun `Android board pager wraps from first to last and back`() {
+        val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
+        var state by mutableStateOf(PostListUiState(boards = boards))
+        composeRule.setContent {
+            PlazaTheme {
+                ScreenUnderTest(
+                    posts = posts,
+                    refresh = LoadState.NotLoading(false),
+                    append = LoadState.NotLoading(true),
+                    state = state,
+                    feedStates = HomeFeedStates(),
+                    onPostClick = {},
+                    onBoardClick = { slug -> state = state.copy(categorySlug = slug) },
+                    onSortChange = {},
+                    onRecoverInBrowser = {},
+                    restoredAndroidControls = true,
+                )
+            }
+        }
+
+        feedList().performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals("tech", state.categorySlug)
+
+        feedList().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(null, state.categorySlug)
+    }
+
+    /** Non-Android pager behavior stays finite at 综合. */
     @Test
     fun `swiping back from the first board stays put`() {
         var reported: String? = "unset"
