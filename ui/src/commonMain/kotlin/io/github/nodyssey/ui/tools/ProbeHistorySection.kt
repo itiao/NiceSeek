@@ -59,8 +59,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.nodyssey.data.probe.ProbeError
 import io.github.nodyssey.data.probe.ProbeHistoryKind
 import io.github.nodyssey.data.probe.ProbeHistoryRange
+import io.github.nodyssey.data.probe.ProbeKind
 import io.github.nodyssey.data.probe.ProbeLatencyHistory
 import io.github.nodyssey.data.probe.ProbeLatencyRecord
 import io.github.nodyssey.data.probe.ProbeNode
@@ -86,6 +88,7 @@ import io.github.nodyssey.ui.resources.probe_latency_all_targets
 import io.github.nodyssey.ui.resources.probe_latency_avg_short
 import io.github.nodyssey.ui.resources.probe_memory
 import io.github.nodyssey.ui.resources.probe_upload
+import io.github.nodyssey.ui.resources.probe_verify_challenge
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.AdaptiveSegmentedTabRow
 import io.github.plaza.designsys.component.ChoiceSegments
@@ -132,6 +135,7 @@ internal fun ProbeHistorySection(
     onSelectCompareAllLatencies: () -> Unit,
     onSelectLatencyTarget: (targetId: Long?, targetName: String) -> Unit,
     onLoad: suspend (ProbePanel, ProbeNode, ProbeHistoryKey, Int, Boolean) -> Unit,
+    onOpenTurnstile: ((String, ProbeKind, () -> Unit) -> Unit)? = null,
 ) {
     val range = selectedRange
     val kind = if (selectedMetric == ProbeChartMetric.LATENCY) ProbeHistoryKind.LATENCY else ProbeHistoryKind.RESOURCES
@@ -228,6 +232,13 @@ internal fun ProbeHistorySection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) { ProbeErrorText(error) }
+                if (error == ProbeError.TURNSTILE_REQUIRED && panel.kind == ProbeKind.CFSM) {
+                    onOpenTurnstile?.let { open ->
+                        TextButton(onClick = { open(panel.address, panel.kind) { retry++ } }) {
+                            Text(stringResource(Res.string.probe_verify_challenge))
+                        }
+                    }
+                }
                 TextButton(onClick = { retry++ }) { Text(stringResource(Res.string.action_retry)) }
             }
         }

@@ -15,14 +15,13 @@ import coil3.gif.GifDecoder
 import coil3.network.cachecontrol.CacheControlCacheStrategy
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.transitionFactory
-import coil3.svg.SvgDecoder
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.net.AppWebViewProxy
 import io.github.nodyssey.core.net.BundledEch
 import io.github.nodyssey.data.attendance.AutoAttendanceWork
-import io.github.nodyssey.data.offline.AndroidOfflineFileStore
 import io.github.nodyssey.data.offline.OfflineImageInterceptor
 import io.github.nodyssey.data.offline.OfflineWork
+import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.di.AndroidAppContainer
 import io.github.nodyssey.di.AndroidSiteDatabases
 import io.github.nodyssey.di.DefaultAppContainer
@@ -31,7 +30,7 @@ import io.github.nodyssey.image.EinkAwareCrossfade
 import io.github.nodyssey.image.ImageCallRouter
 import io.github.nodyssey.notifications.NotificationChannels
 import io.github.nodyssey.notifications.NotificationPollScheduler
-import io.github.nodyssey.platform.CompatSvgParser
+import io.github.nodyssey.platform.AdaptiveSvgDecoderFactory
 import io.github.nodyssey.platform.hasValidatedUnmeteredNetwork
 import io.github.nodyssey.ui.settings.AndroidActiveSite
 import io.github.nodyssey.ui.settings.AndroidAppLanguage
@@ -125,6 +124,12 @@ open class NodysseyApp :
         val settings = applicationSettings
 
         NotificationChannels.ensure(this)
+        // Warm Room and OkHttp on a single IO thread before MainActivity mounts so startup
+        // repositories do not contend on SQLite opening and the first feed refresh finds the HTTP
+        // client ready.
+        applicationScope.launch(Dispatchers.IO) {
+            container.warmUp()
+        }
         applicationScope.launch {
             runCatchingExceptCancellation { container.lotteryRepository?.synchronize() }
         }
@@ -223,7 +228,14 @@ open class NodysseyApp :
             .components {
                 // Ahead of the data-usage policy on purpose: a downloaded picture is already on
                 // this device, so 仅 Wi-Fi 加载图片 has nothing to defer about it.
-                add(OfflineImageInterceptor(AndroidOfflineFileStore.of(filesDir)))
+                add(
+                    OfflineImageInterceptor(
+                        files = container.offlineFileStore,
+                        ensureMigrated = {
+                            (container.offlineLibrary as? RoomOfflineLibrary)?.ensureLegacyMigrated()
+                        },
+                    ),
+                )
                 add(
                     ImageNetworkPolicyInterceptor(
                         // The interceptor is handed both rather than asking: which key means
@@ -255,7 +267,7 @@ open class NodysseyApp :
                 //
                 // [CompatSvgParser] rather than the stock parser: the 测评 reports are SVG too, and
                 // they use CSS units and text properties the underlying AndroidSVG never implemented.
-                add(SvgDecoder.Factory(parser = CompatSvgParser()))
+                add(AdaptiveSvgDecoderFactory())
                 // AVIF on the phones that cannot decode it themselves — a run of Huawei models ship
                 // no AV1 decoder, and every AVIF attachment on them is 图片加载失败 and nothing else.
                 // Ahead of the decoders below and of Coil's own because a factory only gets its turn

@@ -53,7 +53,10 @@ private fun Modifier.fadingEndEdge(
     length: Dp,
     remainingPx: (edgePx: Float) -> Float,
 ): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    graphicsLayer {
+        compositingStrategy =
+            if (remainingPx(length.toPx()) > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
         .drawWithContent {
             drawContent()
             val edge = length.toPx()

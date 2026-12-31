@@ -72,7 +72,7 @@ internal class StackMirror<K : Any, V : Any>(
 
     private fun sharedPrefixSize(stack: List<K>): Int {
         var shared = 0
-        while (shared < keys.size && shared < stack.size && keys[shared] == stack[shared]) shared++
+        while (shared < keys.size && shared < stack.size && keys[shared] === stack[shared]) shared++
         return shared
     }
 }

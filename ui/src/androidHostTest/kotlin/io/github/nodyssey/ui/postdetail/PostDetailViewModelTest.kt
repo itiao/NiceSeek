@@ -17,16 +17,21 @@ import io.github.nodyssey.data.inMemoryDatabase
 import io.github.nodyssey.data.local.NodeSeekDatabase
 import io.github.nodyssey.data.local.toEntity
 import io.github.nodyssey.data.session.SessionState
+import io.github.nodyssey.data.settings.NestedReplyMode
 import io.github.nodyssey.data.settings.UserSettings
+import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.ReactionAction
 import io.github.plaza.core.AppClock
 import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
+import io.github.plaza.core.richtext.InlineNode
+import io.github.plaza.core.richtext.RichNode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -539,6 +544,26 @@ class PostDetailViewModelTest {
 
             assertTrue(
                 "expected a refetch, still at $requestsBefore",
+                remote.detailRequests.size > requestsBefore,
+            )
+        }
+
+    @Test
+    fun `renewing cf_clearance keeps other cached threads and refetches the open one`() =
+        runTest(dispatcher) {
+            session.value = SessionState(isSignedIn = true, fingerprint = 7, accountFingerprint = 7, generation = 1)
+            repository.refreshThread(postId = 99, page = 1)
+            val vm = viewModel()
+            advanceUntilIdle()
+            assertNotNull(repository.thread(99).first())
+            val requestsBefore = remote.detailRequests.size
+            // Renewing cf_clearance moves the full cookie fingerprint and generation, but the
+            // signed-in account is unchanged, so cached reading records and threads survive.
+            session.value = SessionState(isSignedIn = true, fingerprint = 8, accountFingerprint = 7, generation = 2)
+            advanceUntilIdle()
+            assertNotNull("cached thread survives clearance renewal", repository.thread(99).first())
+            assertTrue(
+                "expected the open thread to refetch, still at $requestsBefore",
                 remote.detailRequests.size > requestsBefore,
             )
         }
@@ -1254,6 +1279,19 @@ class PostDetailViewModelTest {
             assertNull(vm.uiState.value.pendingScroll)
         }
 
+    @Test
+    fun `latest fetches the last page and keeps its distinct destination`() = runTest(dispatcher) {
+        remote.detailResult = { postId, page ->
+            FakePostRemoteDataSource.detail(postId, page, commentCount = 2, totalPages = 40)
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.loadLatest()
+        advanceUntilIdle()
+        assertEquals(40, vm.uiState.value.lastLoadedPage)
+        assertEquals(PendingScroll(page = 40, latest = true), vm.uiState.value.pendingScroll)
+    }
+
     /**
      * The editor closes, and the next thing the reader must see is their own reply. `refresh()` used
      * to re-read the window's *first* page here, so on a multi-page thread the new floor stayed out
@@ -1945,6 +1983,118 @@ class PostDetailViewModelTest {
                 },
             )
         }
+    }
+
+    private fun treeReply(floor: Int, parent: Int = 1): PostContent {
+        val ref = InlineNode.QuoteRef("op", "#$parent", "/post-42-${NodeSeekSite.pageOfFloor(parent)}#$parent")
+        return FakePostRemoteDataSource.content("reply").copy(
+            floor = "#$floor",
+            commentId = floor.toLong(),
+            authorUid = floor.toLong(),
+            nodes = listOf(RichNode.Paragraph(listOf(ref))),
+        )
+    }
+
+    private fun givenTreePages(vararg pages: List<PostContent>) {
+        remote.detailResult = { postId, page ->
+            FakePostRemoteDataSource.detail(postId, page, totalPages = pages.size).copy(comments = pages[page - 1])
+        }
+    }
+
+    private fun treeRows(vm: PostDetailViewModel): List<TreeCommentRow> {
+        val state = vm.uiState.value
+        return buildNestedReplyGraph(
+            comments = state.comments,
+            commentSourcePages = state.comments.indices.map { index ->
+                state.commentSourcePages.getOrNull(index) ?: state.commentPages.getOrNull(index) ?: state.firstLoadedPage
+            },
+            isFeatured = { index -> state.isFeaturedReply(index) },
+            isCrossPageHotCopy = { index -> state.isCrossPageHotCopy(index) },
+            mode = state.nestedReplyMode,
+            onlyAuthor = state.onlyAuthor,
+            showBlockedContent = state.showBlockedContent,
+            postId = state.postId,
+            peekedFloors = state.peekedFloors,
+            collapsedTreeFloors = state.collapsedTreeFloors,
+        ).treeRows
+    }
+
+    @Test
+    fun `tree refresh of another page keeps the prior branch while pending and after failure`() = runTest(dispatcher) {
+        givenTreePages(
+            listOf(FakePostRemoteDataSource.content("one").copy(floor = "#1")),
+            listOf(FakePostRemoteDataSource.content("two").copy(floor = "#11")),
+            listOf(treeReply(21, 11)),
+            listOf(treeReply(31, 21)),
+        )
+        val vm = viewModel(initialPage = 2, settings = flowOf(UserSettings(nestedReplyMode = NestedReplyMode.TREE)))
+        advanceUntilIdle()
+        vm.loadNextPage()
+        advanceUntilIdle()
+        fun rows() = treeRows(vm).map { it.floorNumber }
+        assertEquals(listOf(11, 21), rows())
+        val gate = CompletableDeferred<Unit>()
+        remote.gate = gate
+        vm.refreshPage(2)
+        advanceUntilIdle()
+        assertEquals(listOf(11, 21), rows())
+        assertEquals(setOf(11 to 3), vm.uiState.value.retainedTreeBranches)
+        remote.detailError = SiteException(SiteError.Network)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(SiteError.Network, vm.uiState.value.error)
+        assertEquals(listOf(11, 21), rows())
+
+        remote.detailError = null
+        vm.refreshPage(2)
+        advanceUntilIdle()
+        assertEquals(listOf(11, 21), rows())
+        assertEquals(listOf(2, 3), vm.uiState.value.commentPages)
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertEquals(listOf(11, 21), rows())
+        assertEquals(listOf(2, 3), vm.uiState.value.commentPages)
+        assertTrue(vm.uiState.value.retainedTreeBranches.isEmpty())
+        assertTrue(vm.uiState.value.peekedFloors.isEmpty())
+    }
+
+    @Test
+    fun `tree refresh keeps a collapsed root branch and restores it when its page loads`() = runTest(dispatcher) {
+        givenTreePages(
+            listOf(FakePostRemoteDataSource.content("one").copy(floor = "#1")),
+            listOf(FakePostRemoteDataSource.content("two").copy(floor = "#11")),
+            listOf(treeReply(21, 11)),
+        )
+        val vm = viewModel(initialPage = 2, settings = flowOf(UserSettings(nestedReplyMode = NestedReplyMode.TREE)))
+        advanceUntilIdle()
+        vm.loadNextPage()
+        advanceUntilIdle()
+        vm.toggleTreeBranchCollapsed(11)
+        assertEquals(listOf(11), treeRows(vm).map { it.floorNumber })
+
+        vm.refreshPage(2)
+        advanceUntilIdle()
+        assertEquals(setOf(11 to 3), vm.uiState.value.retainedTreeBranches)
+        assertEquals(listOf("#11", "#21"), vm.uiState.value.comments.map { it.floor })
+        assertEquals(listOf(11), treeRows(vm).map { it.floorNumber })
+
+        vm.toggleTreeBranchCollapsed(11)
+        assertEquals(listOf(11, 21), treeRows(vm).map { it.floorNumber })
+
+        vm.loadPreviousPage()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 3), vm.uiState.value.commentPages)
+        val restored = treeRows(vm)
+        assertEquals(listOf(1, 11, 21), restored.map { it.floorNumber })
+        assertEquals(11, restored.last().rootFloor)
+        assertEquals(11, restored.last().directParentFloor)
+        assertEquals(0, restored.last().extraCrossPageCount)
+
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 3), vm.uiState.value.commentPages)
+        assertEquals(listOf(1, 11, 21), treeRows(vm).map { it.floorNumber })
+        assertTrue(vm.uiState.value.retainedTreeBranches.isEmpty())
     }
 
     private fun accountProfiles(fetch: suspend (Long) -> UserProfile): ProfileRepository = object : ProfileRepository {

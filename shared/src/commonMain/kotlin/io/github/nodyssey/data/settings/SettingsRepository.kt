@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.Site
 import io.github.nodyssey.data.MessageDraftStore
@@ -70,6 +71,10 @@ class SettingsRepository(
     /** 表情管理's settings — CDN choice, group order — kept in this same store; see [StickerSettingsStore]. */
     val stickerSettings: StickerSettingsStore = StickerSettingsStore(dataStore)
 
+    val userNotesGroupedView: Flow<Boolean> = dataStore.data
+        .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
+        .map { it[KEY_USER_NOTES_GROUPED_VIEW] ?: false }
+
     val settings: Flow<UserSettings> = dataStore.data
         // A corrupt or unreadable store must not take the app down; fall back to defaults.
         .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
@@ -111,6 +116,18 @@ class SettingsRepository(
                 postReplyStyle = preferences[KEY_POST_REPLY_STYLE]
                     ?.let { runCatching { PostReplyStyle.valueOf(it) }.getOrNull() }
                     ?: PostReplyStyle.CARDS,
+                hideUserSignatures = preferences[KEY_HIDE_USER_SIGNATURES] ?: false,
+                nestedReplyMode = preferences[KEY_NESTED_REPLY_MODE]
+                    ?.let { runCatching { NestedReplyMode.valueOf(it) }.getOrNull() }
+                    ?: NestedReplyMode.GROUPED,
+                commentRewardsDisplayMode = preferences[KEY_COMMENT_REWARDS_DISPLAY_MODE]
+                    ?.let { name -> CommentRewardsDisplayMode.entries.find { it.name == name } }
+                    ?: when (preferences[KEY_SHOW_COMMENT_REWARDS]) {
+                        true -> CommentRewardsDisplayMode.PILL
+                        false -> CommentRewardsDisplayMode.OFF
+                        null -> CommentRewardsDisplayMode.AFTER_REPLY
+                    },
+                keepCommentRewardsAfterLimit = preferences[KEY_KEEP_COMMENT_REWARDS_AFTER_LIMIT] ?: false,
                 showAuthorAccountInfo = preferences[KEY_SHOW_AUTHOR_ACCOUNT_INFO] ?: true,
                 accountBadgeStyle = preferences[KEY_ACCOUNT_BADGE_STYLE]
                     ?.let { runCatching { AccountBadgeStyle.valueOf(it) }.getOrNull() },
@@ -139,6 +156,7 @@ class SettingsRepository(
                 showHomePinnedPosts = preferences[KEY_SHOW_HOME_PINNED_POSTS] ?: true,
                 clipboardPostPrompt = preferences[KEY_CLIPBOARD_POST_PROMPT] ?: true,
                 holidayTheme = preferences[KEY_HOLIDAY_THEME] ?: false,
+                skippedHolidays = preferences[KEY_SKIPPED_HOLIDAYS].orEmpty(),
                 searchHistory = decodeSearchHistory(preferences),
                 searchHistoryLimit = searchHistoryLimit(preferences),
                 recentBoards = decodeValues(preferences[KEY_RECENT_BOARDS]),
@@ -454,6 +472,15 @@ class SettingsRepository(
 
     suspend fun setPostReplyStyle(style: PostReplyStyle) = edit { it[KEY_POST_REPLY_STYLE] = style.name }
 
+    suspend fun setHideUserSignatures(enabled: Boolean) = edit { it[KEY_HIDE_USER_SIGNATURES] = enabled }
+
+    suspend fun setNestedReplyMode(mode: NestedReplyMode) = edit { it[KEY_NESTED_REPLY_MODE] = mode.name }
+
+    /** 每日鸡腿进度展示方式; see [UserSettings.commentRewardsDisplayMode]. */
+    suspend fun setCommentRewardsDisplayMode(mode: CommentRewardsDisplayMode) = edit { it[KEY_COMMENT_REWARDS_DISPLAY_MODE] = mode.name }
+
+    suspend fun setKeepCommentRewardsAfterLimit(enabled: Boolean) = edit { it[KEY_KEEP_COMMENT_REWARDS_AFTER_LIMIT] = enabled }
+
     suspend fun setShowAuthorAccountInfo(enabled: Boolean) = edit { it[KEY_SHOW_AUTHOR_ACCOUNT_INFO] = enabled }
 
     /** 等级徽章颜色; see [UserSettings.accountBadgeStyle]. */
@@ -570,7 +597,23 @@ class SettingsRepository(
     }
 
     /** Local mirror of the site's Remote 启用节日主题 switch; the sync authority is the account. */
-    suspend fun setHolidayTheme(enabled: Boolean) = edit { it[KEY_HOLIDAY_THEME] = enabled }
+    suspend fun setHolidayTheme(enabled: Boolean) = edit { preferences ->
+        preferences[KEY_HOLIDAY_THEME] = enabled
+        if (!enabled) preferences.remove(KEY_SKIPPED_HOLIDAYS)
+    }
+
+    /** Pauses/resumes one year+holiday occurrence without suppressing future years. */
+    suspend fun setHolidaySkipped(occurrence: String, skipped: Boolean) = edit { preferences ->
+        val year = occurrence.substringBefore(':')
+        val current = preferences[KEY_SKIPPED_HOLIDAYS].orEmpty()
+            .filterTo(mutableSetOf()) { it.startsWith("$year:") }
+        val next = if (skipped) current + occurrence else current - occurrence
+        if (next.isEmpty()) {
+            preferences.remove(KEY_SKIPPED_HOLIDAYS)
+        } else {
+            preferences[KEY_SKIPPED_HOLIDAYS] = next
+        }
+    }
 
     /** Most-recently-scoped board, kept at the top of the range sheet. Null — the whole site — is not a board. */
     suspend fun recordRecentBoard(slug: String?) {
@@ -662,6 +705,8 @@ class SettingsRepository(
         dataStore.data
             .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
             .first()
+
+    suspend fun setUserNotesGroupedView(grouped: Boolean) = edit { it[KEY_USER_NOTES_GROUPED_VIEW] = grouped }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         dataStore.edit(block)
@@ -766,6 +811,11 @@ class SettingsRepository(
         private val KEY_BOTTOM_BAR_POSITION = stringPreferencesKey("bottom_bar_position")
         private val KEY_PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         private val KEY_POST_REPLY_STYLE = stringPreferencesKey("post_reply_style")
+        private val KEY_HIDE_USER_SIGNATURES = booleanPreferencesKey("hide_user_signatures")
+        private val KEY_NESTED_REPLY_MODE = stringPreferencesKey("nested_reply_mode")
+        private val KEY_COMMENT_REWARDS_DISPLAY_MODE = stringPreferencesKey("comment_rewards_display_mode")
+        private val KEY_SHOW_COMMENT_REWARDS = booleanPreferencesKey("show_comment_rewards")
+        private val KEY_KEEP_COMMENT_REWARDS_AFTER_LIMIT = booleanPreferencesKey("keep_comment_rewards_after_limit")
         private val KEY_SHOW_AUTHOR_ACCOUNT_INFO = booleanPreferencesKey("show_author_account_info")
         private val KEY_ACCOUNT_BADGE_STYLE = stringPreferencesKey("account_badge_style")
         private val KEY_DISPLAY_REFRESH_RATE = intPreferencesKey("display_refresh_rate")
@@ -809,6 +859,7 @@ class SettingsRepository(
         private val KEY_ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         private val KEY_ONE_HAND_TIP_DISMISSED = booleanPreferencesKey("one_hand_tip_dismissed")
         private val KEY_HOLIDAY_THEME = booleanPreferencesKey("holiday_theme")
+        private val KEY_SKIPPED_HOLIDAYS = stringSetPreferencesKey("skipped_holidays")
         private val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         private val KEY_NOTIFICATION_POLL_MINUTES = intPreferencesKey("notification_poll_minutes")
         private val KEY_NOTIFICATIONS_WIFI_ONLY = booleanPreferencesKey("notifications_wifi_only")
@@ -834,6 +885,7 @@ class SettingsRepository(
         private val KEY_UPDATE_DEV_CHANNEL = booleanPreferencesKey("update_dev_channel")
         private val KEY_UPDATE_RECORD_DEV_CHANNEL = booleanPreferencesKey("update_checked_dev_channel")
         private val KEY_UPDATE_SOURCE = stringPreferencesKey("update_source")
+        private val KEY_USER_NOTES_GROUPED_VIEW = booleanPreferencesKey("user_notes_grouped_view")
 
         private const val RECENT_SEARCH_SEPARATOR = '\u001F'
         const val DEFAULT_SEARCH_HISTORY_LIMIT = 100
@@ -913,6 +965,11 @@ class SettingsRepository(
 
 /** Which composer's formatting strip a stored arrangement belongs to. */
 enum class ComposerSurface { POST, REPLY, MESSAGE }
+
+enum class NestedReplyMode { OFF, GROUPED, TREE, INLINE }
+
+/** Stored by name. Only [PILL] requests the daily quota while browsing. */
+enum class CommentRewardsDisplayMode { OFF, AFTER_REPLY, PILL }
 
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -1000,6 +1057,14 @@ data class UserSettings(
     val predictiveBack: Boolean = true,
     /** Reply presentation only; switching never changes floor keys, ordering or pagination. */
     val postReplyStyle: PostReplyStyle = PostReplyStyle.CARDS,
+    /** Hide author signatures at the end of opening posts and replies; visible until opted out. */
+    val hideUserSignatures: Boolean = false,
+    /** How replies that quote another loaded floor are grouped; default remains upgrade-safe. */
+    val nestedReplyMode: NestedReplyMode = NestedReplyMode.GROUPED,
+    /** How the daily comment reward progress is shown; default is a brief notice after replying. */
+    val commentRewardsDisplayMode: CommentRewardsDisplayMode = CommentRewardsDisplayMode.AFTER_REPLY,
+    /** Keep the collapsed pill after today's comment rewards have been exhausted. */
+    val keepCommentRewardsAfterLimit: Boolean = false,
     /** Enrich thread authors with cached public account facts only while this is enabled. */
     val showAuthorAccountInfo: Boolean = true,
     /**
@@ -1072,6 +1137,8 @@ data class UserSettings(
     val clipboardPostPrompt: Boolean = true,
     /** Local mirror of the account's Remote 启用节日主题 switch. */
     val holidayTheme: Boolean = false,
+    /** Holiday occurrences explicitly paused on this device; encoded as year:HOLIDAY. */
+    val skippedHolidays: Set<String> = emptySet(),
     val searchHistory: List<SearchHistoryEntry> = emptyList(),
     val searchHistoryLimit: Int = SettingsRepository.DEFAULT_SEARCH_HISTORY_LIMIT,
     val recentBoards: List<String> = emptyList(),

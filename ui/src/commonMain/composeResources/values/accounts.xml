@@ -9,6 +9,10 @@
     <string name="accounts_expired">需要重新登录</string>
     <string name="accounts_hint">保存多个账号，点击即可切换。每次只使用一个账号，站内消息通知跟随当前账号。</string>
     <string name="accounts_uid">UID %1$d</string>
+    <!-- 账号设置退出当前账号时说明实际清理范围；不改变 AccountSignOut 的清理策略。 -->
+    <string name="account_sign_out_title">退出当前账号？</string>
+    <string name="account_sign_out_body">将从此设备移除当前账号的登录信息，断开本机邮箱连接，并清除发帖、回复与私信草稿以及已下载的离线帖子。重新使用时需要登录。</string>
+    <string name="account_sign_out_failed">退出登录未完成，请重试。</string>
     <string name="accounts_switch">切换</string>
     <string name="accounts_remove">移除账号</string>
     <string name="accounts_remove_body">将从此设备移除“%1$s”的登录态和已保存草稿。重新使用时需要登录。</string>

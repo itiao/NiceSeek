@@ -47,11 +47,22 @@ import io.github.nodyssey.ui.settings.ApplyAppLanguage
 import io.github.nodyssey.ui.settings.ProvideAppLanguage
 import io.github.nodyssey.ui.settings.rememberAppLinkHandlingEnabled
 import io.github.nodyssey.ui.settings.rememberAppLinkSettingsLauncher
+import io.github.nodyssey.ui.settings.theme.HolidayActions
+import io.github.nodyssey.ui.settings.theme.LocalActiveHoliday
+import io.github.nodyssey.ui.settings.theme.LocalHolidayActions
+import io.github.nodyssey.ui.settings.theme.LocalHolidayDate
 import io.github.nodyssey.ui.settings.theme.activeCharacterPalette
+import io.github.nodyssey.ui.settings.theme.activeHoliday
 import io.github.nodyssey.ui.settings.theme.activePreset
+import io.github.nodyssey.ui.settings.theme.colorScheme
+import io.github.nodyssey.ui.settings.theme.holidayOn
+import io.github.nodyssey.ui.settings.theme.occurrence
 import io.github.nodyssey.ui.settings.theme.rememberActiveSeed
+import io.github.nodyssey.ui.settings.theme.rememberHolidayDate
+import io.github.nodyssey.ui.settings.theme.saveHolidayThemePreference
 import io.github.nodyssey.ui.settings.theme.toPlaza
 import io.github.nodyssey.ui.sticker.LocalStickerLibrary
+import io.github.plaza.core.AppClock
 import io.github.plaza.designsys.component.LocalLinkPrefetcher
 import io.github.plaza.designsys.component.PlazaSpinner
 import io.github.plaza.designsys.richtext.DismissTextSelectionOnTap
@@ -170,6 +181,34 @@ internal fun NodysseyChrome(
     val storedSettings: UserSettings? by container.settingsRepository.settings
         .collectAsStateWithLifecycle(initialValue = initialSettings)
     val settings = storedSettings ?: UserSettings()
+    val holidayDate = rememberHolidayDate(AppClock.System)
+    val activeHoliday = settings.activeHoliday(holidayDate)
+    val holidayScope = rememberCoroutineScope()
+    val holidayActions = remember(settings, holidayDate, container) {
+        HolidayActions(
+            holidayThemeEnabled = settings.holidayTheme,
+            einkMode = settings.einkMode,
+            isSignedIn = container.sessionRepository.state.value.isSignedIn,
+            skippedHolidays = settings.skippedHolidays,
+            onToggleHolidayTheme = { enabled ->
+                val session = container.sessionRepository.state.value
+                holidayScope.launch {
+                    saveHolidayThemePreference(
+                        enabled = enabled,
+                        signedIn = session.isSignedIn,
+                        settings = container.settingsRepository,
+                        account = container.accountSettingsRepository,
+                        accountFingerprint = session.takeIf { it.isSignedIn }?.accountFingerprint,
+                    )
+                }
+            },
+            onHolidayPaused = { paused ->
+                holidayOn(holidayDate)?.let { period ->
+                    holidayScope.launch { container.settingsRepository.setHolidaySkipped(period.occurrence, paused) }
+                }
+            },
+        )
+    }
 
     ApplyDisplayRefreshRate(if (settings.einkMode) 0 else settings.displayRefreshRate)
 
@@ -234,6 +273,7 @@ internal fun NodysseyChrome(
             reducedMotion = rememberReducedMotionEnabled() || settings.einkMode,
             einkMode = settings.einkMode,
             frostedGlass = settings.effectiveFrostedGlass,
+            schemeOverride = activeHoliday?.colorScheme(darkTheme),
         ) {
             // Inside the theme on purpose: the system bar icons follow the answer PlazaTheme was just
             // given, not the OS's night mode — the same rule the Custom Tab colours already follow.
@@ -258,6 +298,9 @@ internal fun NodysseyChrome(
             // post body does, and the card is what adds to it.
             val reportCompareBasket = rememberReportCompareBasket(container.reportCompareStore)
             CompositionLocalProvider(
+                LocalActiveHoliday provides activeHoliday,
+                LocalHolidayDate provides holidayDate,
+                LocalHolidayActions provides holidayActions,
                 LocalUriHandler provides browserLinks.uriHandler,
                 LocalBottomBarStyle provides settings.bottomBarStyle,
                 LocalBottomBarPosition provides settings.bottomBarPosition,

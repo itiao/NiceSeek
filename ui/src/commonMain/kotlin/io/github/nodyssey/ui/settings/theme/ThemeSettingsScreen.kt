@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import io.github.nodyssey.data.settings.PaletteStyle
 import io.github.nodyssey.data.settings.SavedTheme
 import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.data.settings.UserSettings
+import io.github.nodyssey.ui.account.AccountMessage
 import io.github.nodyssey.ui.common.LocalFixedBottomBarHeight
 import io.github.nodyssey.ui.common.longPressToEdit
 import io.github.nodyssey.ui.resources.Res
@@ -60,6 +62,7 @@ import io.github.nodyssey.ui.resources.action_delete
 import io.github.nodyssey.ui.resources.action_done
 import io.github.nodyssey.ui.resources.action_new
 import io.github.nodyssey.ui.resources.action_rename
+import io.github.nodyssey.ui.resources.holiday_override_note
 import io.github.nodyssey.ui.resources.settings_bottom_bar_position
 import io.github.nodyssey.ui.resources.settings_bottom_bar_position_high
 import io.github.nodyssey.ui.resources.settings_bottom_bar_position_low
@@ -121,6 +124,12 @@ fun ThemeSettingsRoute(
         onFrostedGlassChange = viewModel::setFrostedGlass,
         onBottomBarStyleChange = viewModel::setBottomBarStyle,
         onBottomBarPositionChange = viewModel::setBottomBarPosition,
+        isSignedIn = state.isSignedIn,
+        holidaySyncError = state.holidaySyncError,
+        onHolidayThemeChange = viewModel::setHolidayTheme,
+        onRetryHolidaySync = viewModel::retryHolidaySync,
+        onDismissHolidaySyncError = viewModel::consumeHolidaySyncError,
+        onHolidayPaused = viewModel::setHolidayPaused,
         modifier = modifier,
     )
 }
@@ -130,7 +139,7 @@ fun ThemeSettingsRoute(
  * spread.
  *
  * The first card is 配色来源 and whatever that source has to offer, under one segmented control: the
- * six presets, the wallpaper's candidates and palette, or the custom seed with its 编辑. Only the
+ * presets, the wallpaper's candidates and palette, or the custom seed with its 编辑. Only the
  * source in force is drawn — two rows of faces under 自定义 would be most of the page spent on a
  * choice that is not the answer — and each source keeps its own stored value (preset, wallpaper
  * seed, custom seed), so switching back restores what was there rather than starting over.
@@ -156,12 +165,22 @@ fun ThemeSettingsScreen(
     onFrostedGlassChange: (Boolean) -> Unit = {},
     onBottomBarStyleChange: (BottomBarStyle) -> Unit = {},
     onBottomBarPositionChange: (BottomBarPosition) -> Unit = {},
+    isSignedIn: Boolean = false,
+    holidaySyncError: AccountMessage? = null,
+    onHolidayThemeChange: (Boolean) -> Unit = {},
+    onRetryHolidaySync: () -> Unit = {},
+    onDismissHolidaySyncError: () -> Unit = {},
+    onHolidayPaused: (Boolean) -> Unit = {},
 ) {
     // Which way into the colour sheet: 新建 starts a theme from nothing, so it opens with no name —
     // prefilled with the theme in use, saving under a new colour made a second theme of the same
     // name. 编辑 edits the seed in use, and a saved theme edited there is saved over, not beside.
     var sheet by remember { mutableStateOf<SeedSheetMode?>(null) }
     var renaming by remember { mutableStateOf<SavedTheme?>(null) }
+    var showHolidaySheet by rememberSaveable { mutableStateOf(false) }
+    val today = LocalHolidayDate.current
+    val inHolidaySeason = remember(today) { holidayOn(today) != null }
+    val activeHoliday = settings.activeHoliday(today)
     val appBarState = rememberOneHandAppBarState()
 
     Scaffold(
@@ -184,8 +203,24 @@ fun ThemeSettingsScreen(
                 .padding(SettingsPagePadding),
             verticalArrangement = Arrangement.spacedBy(SettingsItemGap),
         ) {
+            if (inHolidaySeason && !settings.einkMode) {
+                HolidayThemeEntry(
+                    settings = settings,
+                    featuredBanner = true,
+                    onOpenGallery = { showHolidaySheet = true },
+                    onHolidayPaused = onHolidayPaused,
+                )
+            }
             SettingsGroup {
                 ColorSourceHeader(settings = settings, onSelect = onColorSourceChange)
+                if (activeHoliday != null) {
+                    Text(
+                        text = stringResource(Res.string.holiday_override_note, stringResource(activeHoliday.label)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
+                    )
+                }
                 when (settings.colorSource) {
                     ColorSource.PRESET ->
                         PresetGrid(
@@ -208,6 +243,15 @@ fun ThemeSettingsScreen(
                             onEdit = { sheet = SeedSheetMode.EDIT },
                         )
                 }
+            }
+
+            if (!inHolidaySeason || settings.einkMode) {
+                HolidayThemeEntry(
+                    settings = settings,
+                    featuredBanner = inHolidaySeason,
+                    onOpenGallery = { showHolidaySheet = true },
+                    onHolidayPaused = onHolidayPaused,
+                )
             }
 
             SettingsGroup {
@@ -287,6 +331,20 @@ fun ThemeSettingsScreen(
         )
     }
 
+    if (showHolidaySheet) {
+        HolidayGallerySheet(
+            holidayThemeEnabled = settings.holidayTheme,
+            einkMode = settings.einkMode,
+            skippedHolidays = settings.skippedHolidays,
+            onDismiss = { showHolidaySheet = false },
+            onToggleHolidayTheme = onHolidayThemeChange,
+            onHolidayPaused = onHolidayPaused,
+            isSignedIn = isSignedIn,
+            syncError = holidaySyncError,
+            onRetryHolidaySync = onRetryHolidaySync,
+            onOpenPreferences = null,
+        )
+    }
     renaming?.let { theme ->
         RenameThemeDialog(
             theme = theme,

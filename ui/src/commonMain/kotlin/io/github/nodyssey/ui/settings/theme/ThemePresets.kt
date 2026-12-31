@@ -11,6 +11,7 @@ import io.github.nodyssey.ui.resources.preset_avatar_tianyi
 import io.github.nodyssey.ui.resources.preset_avatar_twins
 import io.github.nodyssey.ui.resources.settings_preset_breeze_blue
 import io.github.nodyssey.ui.resources.settings_preset_graphite
+import io.github.nodyssey.ui.resources.settings_preset_ink_paper
 import io.github.nodyssey.ui.resources.settings_preset_marisa
 import io.github.nodyssey.ui.resources.settings_preset_miku
 import io.github.nodyssey.ui.resources.settings_preset_mint_green
@@ -30,7 +31,7 @@ import org.jetbrains.compose.resources.StringResource
 internal val GraphiteCompanion = Color(0xFF7E5700)
 
 /**
- * Three columns: pure white, 石墨青, four soft palettes, then the five character palettes.
+ * Three columns: pure white, 纸墨, 石墨青, four soft palettes, then the five character palettes.
  *
  * Pure white is the default, pairing white surfaces with neutral charcoal at night;
  * 石墨青 remains the generated seed.
@@ -66,6 +67,15 @@ internal val ThemePresets =
             pureWhite = true,
             swatch = Color.White,
             companion = Color(0xFF0866D9),
+        ),
+        ThemePreset(
+            id = "ink_paper",
+            label = Res.string.settings_preset_ink_paper,
+            palette = null,
+            avatar = null,
+            swatch = Color(0xFFF0EBDD),
+            companion = Color(0xFF292821),
+            softPalette = PlazaSoftPalette.PAPER,
         ),
         ThemePreset(
             id = "graphite",

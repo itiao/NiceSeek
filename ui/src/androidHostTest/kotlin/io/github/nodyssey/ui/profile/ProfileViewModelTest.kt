@@ -6,6 +6,7 @@ import io.github.nodyssey.data.AttendanceBoardEntry
 import io.github.nodyssey.data.AttendanceMode
 import io.github.nodyssey.data.AttendanceResult
 import io.github.nodyssey.data.AttendanceStatus
+import io.github.nodyssey.data.DailyQuota
 import io.github.nodyssey.data.GrowthSnapshot
 import io.github.nodyssey.data.ProfileRepository
 import io.github.nodyssey.data.UserProfile
@@ -282,6 +283,7 @@ private class FakeAssetsRepository(
     override fun observeAttendanceStatus(): StateFlow<AttendanceStatus?> = status
 
     override suspend fun growth(): GrowthSnapshot = error("Not used")
+    override suspend fun commentQuota(): DailyQuota = error("Not used")
 
     override suspend fun refreshAttendanceStatus(uid: Long): AttendanceStatus {
         refreshCount++

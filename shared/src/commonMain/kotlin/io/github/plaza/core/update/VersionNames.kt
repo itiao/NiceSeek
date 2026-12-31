@@ -50,10 +50,15 @@ fun isPreReleaseVersionName(versionName: String): Boolean {
     val suffix = splitVersionName(versionName).second
     // ech.N identifies this fork's stable releases; ech-test.N still belongs to the test channel.
     val ech = ECH_SUFFIX.matchEntire(suffix)
-    return if (ech != null) ech.groupValues[1].isNotEmpty() else suffix.isNotEmpty()
+    if (ech != null) return ech.groupValues[1].isNotEmpty()
+    // NiceSeek publishes its `-beta` builds to the stable channel for every user; only test/dev builds
+    // are prereleases. Ordering is unchanged: 1.4.4-beta still sorts below the 1.4.4 release.
+    if (BETA_SUFFIX.matches(suffix)) return false
+    return suffix.isNotEmpty()
 }
 
 private val ECH_SUFFIX = Regex("ech(-test)?\\.([0-9]+)")
+private val BETA_SUFFIX = Regex("beta(\\.[0-9]+)?")
 
 /** `v1.2.0` is the tag, `1.2.0` is the version inside the APK. This is the one difference. */
 fun versionNameOfTag(tag: String): String = tag.trim().removePrefix("v").removePrefix("V")

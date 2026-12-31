@@ -40,9 +40,9 @@ import io.github.nodyssey.ui.viewer.rememberImageGallerySaver
  * for the capture rules they all share.
  */
 internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = with(nav) {
-    entry<CommunityToolsKey> {
+    entry<CommunityToolsKey> { key ->
         CommunityToolsScreen(
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onAward = { backStack.add(AwardKey) },
             onProviders = { openWebUrl(NodeSeekSite.BASE_URL + NodeSeekSite.PROVIDERS_PATH) },
             onFriends = { openWebUrl(NodeSeekSite.BASE_URL + NodeSeekSite.FRIENDS_PATH) },
@@ -57,26 +57,26 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<VpsCalculatorKey> {
+    entry<VpsCalculatorKey> { key ->
         val repository = container.vpsCalculatorRepository
         if (repository != null) {
             val saver = rememberImageGallerySaver(container.dispatchers)
             VpsCalculatorRoute(
                 viewModel = viewModel(factory = VpsCalculatorViewModel.factory(container)),
                 saveImage = { bitmap -> saver.save(bitmap, "vps-calculator-${container.clock.nowMillis()}.png") },
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { pop(key) },
             )
         }
     }
 
-    entry<ServerProbeKey> {
+    entry<ServerProbeKey> { key ->
         container.probeRepository?.let { repository ->
             ProbeRoute(
                 viewModel = viewModel(factory = ProbeViewModel.factory(repository)),
                 session = container.sessionRepository,
                 userAgent = container.userAgent,
                 challengeEnabled = container.supportsProbeChallenge,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { pop(key) },
                 onOpenNode = { panelId, nodeId -> backStack.add(ServerProbeNodeKey(panelId, nodeId)) },
             )
         }
@@ -88,7 +88,9 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
                 viewModel = viewModel(factory = ProbeViewModel.factory(repository)),
                 panelId = key.panelId,
                 nodeId = key.nodeId,
-                onBack = { backStack.removeLastOrNull() },
+                userAgent = container.userAgent,
+                challengeEnabled = container.supportsProbeChallenge,
+                onBack = { pop(key) },
             )
         }
     }
@@ -113,7 +115,7 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
             viewModel(factory = MailComposeViewModel.factory(container, key.generation, key.mailboxId, key.draftId))
         MailComposeRoute(
             viewModel = viewModel,
-            onClose = { backStack.removeLastOrNull() },
+            onClose = { pop(key) },
             onOpenDrafts = { backStack.add(MailDraftsKey(key.generation)) },
         )
     }
@@ -122,11 +124,12 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         val viewModel: MailDraftsViewModel = viewModel(factory = MailDraftsViewModel.factory(container.mailRepository, key.generation))
         MailDraftsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpen = { id ->
-                backStack.removeLastOrNull()
-                if (backStack.lastOrNull() is MailComposeKey) backStack.removeLastOrNull()
-                backStack.add(MailComposeKey(key.generation, null, id))
+                if (pop(key)) {
+                    if (backStack.lastOrNull() is MailComposeKey) backStack.popEntry(backStack.last())
+                    backStack.add(MailComposeKey(key.generation, null, id))
+                }
             },
         )
     }
@@ -137,27 +140,27 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
         MailDetailRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenWebsite = openExternalUrl,
         )
     }
 
-    entry<ReportCompareKey> {
+    entry<ReportCompareKey> { key ->
         val viewModel: ReportCompareViewModel =
             viewModel(factory = ReportCompareViewModel.factory(container))
         ReportCompareRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenPost = { postId, floor -> backStack.add(PostDetailKey(postId, floor = floor)) },
         )
     }
 
-    entry<AwardKey> {
+    entry<AwardKey> { key ->
         val viewModel: AwardViewModel =
             viewModel(factory = AwardViewModel.factory(container))
         AwardRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { backStack.add(PostDetailKey(it)) },
             // 加精 asks for a web view in one place only — the error state — so this is a
             // challenge to be cleared rather than a page to be browsed, and `openWebUrl`'s
@@ -169,10 +172,10 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<LotteryKey> {
+    entry<LotteryKey> { key ->
         LotteryRoute(
             viewModel = viewModel(factory = LotteryViewModel.factory(container)),
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenThread = { backStack.add(PostDetailKey(it)) },
             onOpenBrowser = openWebUrl,
             onSignIn = { backStack.add(SignInKey) },
@@ -181,32 +184,32 @@ internal fun EntryProviderScope<NavKey>.toolsEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<LuckyKey> {
+    entry<LuckyKey> { key ->
         val viewModel: LuckyViewModel =
             viewModel(factory = LuckyViewModel.factory(container))
         LuckyRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onOpenBrowser = openWebUrl,
         )
     }
 
-    entry<InviteKey> {
+    entry<InviteKey> { key ->
         val viewModel: InviteViewModel =
             viewModel(factory = InviteViewModel.factory(container))
         InviteRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onBuyOnSite = { backStack.add(inviteWebKey(siteTitle)) },
         )
     }
 
-    entry<RulingKey> {
+    entry<RulingKey> { key ->
         val viewModel: RulingViewModel =
             viewModel(factory = RulingViewModel.factory(container))
         RulingRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onPostClick = { postId, floor ->
                 backStack.add(PostDetailKey(postId, floor = floor?.toString()))
             },

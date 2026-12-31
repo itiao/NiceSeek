@@ -52,6 +52,7 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
             PostListRoute(
                 viewModel = viewModel,
                 feedStates = homeFeedStates,
+                onManualRefresh = notificationsViewModel::refreshFromHome,
                 // The whole of what the row is already showing, not just the id: the thread
                 // draws these four before the network answers, and they are what the row's own
                 // title, avatar, name and board tag fly into.
@@ -161,7 +162,7 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
         MessageThreadRoute(
             viewModel = viewModel,
             showBackButton = !(isListDetailExpanded() && backStack.hidesDetailBackButton(key, LocalIosPad.current)),
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onSignIn = { backStack.add(SignInKey) },
             onVerify = { url ->
                 backStack.add(WebKey(url, siteTitle, WebViewGoal.CHALLENGE))
@@ -211,6 +212,7 @@ internal fun EntryProviderScope<NavKey>.tabRootEntries(nav: StackEntryScope) = w
                 history = { backStack.add(ReadHistoryKey) },
                 following = { backStack.add(FollowKey()) },
                 followers = { backStack.add(FollowKey(showFollowers = true)) },
+                userNotes = { backStack.add(UserNotesKey) },
                 credit = { backStack.add(CreditKey) },
                 stardust = { backStack.add(StardustKey) },
                 invite = { backStack.add(InviteKey) },

@@ -1,5 +1,13 @@
 package io.github.nodyssey.data.offline
 
+import io.github.nodyssey.core.Site
+import io.github.nodyssey.data.local.NodeSeekDatabase
+import io.github.nodyssey.data.local.databaseFileName
+import io.github.plaza.core.runCatchingExceptCancellation
+
+/** Keep the historical shared directory read-only until both site databases have been checked. */
+fun offlineDirectoryName(site: Site): String = "offline-${site.name.lowercase()}"
+
 /**
  * Where downloaded pictures live, and the only place their names are decided.
  *
@@ -44,6 +52,13 @@ interface OfflineFileStore {
     /** Refuses a download that would leave the device with less than [SPACE_FLOOR_BYTES] of room. */
     fun hasRoomFor(bytes: Long): Boolean
 
+    val legacyImages: LegacyOfflineImages? get() = null
+
+    fun needsMigrationFor(url: String): Boolean {
+        val legacy = legacyImages ?: return false
+        return legacy.pending && !hasStored(url) && legacy.contains(nameOf(url))
+    }
+
     companion object {
         /**
          * How much of the disk the app declines to be the one to fill.
@@ -53,5 +68,44 @@ interface OfflineFileStore {
          * than after, and 下载失败 · 图片超出剩余空间 says which of the two it was.
          */
         const val SPACE_FLOOR_BYTES = 200L * 1024 * 1024
+    }
+}
+
+/**
+ * Finish migration even for sites the reader never opens again. Only a successful directory
+ * listing can establish absence. A failed listing or Room query leaves the marker unset for retry.
+ * The active library handles its own files under its migration mutex.
+ */
+suspend fun migrateInactiveOfflineImages(
+    active: Site,
+    filesFor: (Site) -> OfflineFileStore,
+    databaseFiles: () -> Collection<String>,
+    openDatabase: (Site) -> NodeSeekDatabase,
+) {
+    for (site in Site.entries) {
+        if (site == active) continue
+        runCatchingExceptCancellation {
+            val legacy = filesFor(site).legacyImages ?: return@runCatchingExceptCancellation
+            if (!legacy.pending) {
+                // Retry cleanup after interruption between the last marker and deletion.
+                legacy.reclaimIfComplete()
+                return@runCatchingExceptCancellation
+            }
+            val name = databaseFileName(site)
+            val entries = databaseFiles()
+            val names = if (name in entries) {
+                val database = openDatabase(site)
+                try {
+                    database.offlineDao().liveFileNames()
+                } finally {
+                    database.close()
+                }
+            } else {
+                // An orphaned WAL or journal makes absence ambiguous.
+                if (entries.any { it.startsWith("$name-") }) return@runCatchingExceptCancellation
+                emptyList()
+            }
+            legacy.migrate(names)
+        }
     }
 }

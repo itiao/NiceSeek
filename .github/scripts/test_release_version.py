@@ -47,6 +47,14 @@ class ReleaseVersionTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertNotIn("is_dev=", output)
 
+    def test_beta_tags_are_stable_releases(self):
+        for tag in ("v1.4.4-beta", "v1.4.4-beta.1"):
+            with self.subTest(tag=tag):
+                result, output = self.resolve(tag)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn(f"version={tag[1:]}", output.splitlines())
+                self.assertIn("is_dev=false", output.splitlines())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,9 @@ import io.github.nodyssey.data.proxy.routes
 import io.github.nodyssey.data.session.SessionRepository
 import io.github.nodyssey.data.settings.AccountBadgeStyle
 import io.github.nodyssey.data.settings.AppLanguage
+import io.github.nodyssey.data.settings.CommentRewardsDisplayMode
 import io.github.nodyssey.data.settings.DisplayDensity
+import io.github.nodyssey.data.settings.NestedReplyMode
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.PostReplyStyle
 import io.github.nodyssey.data.settings.ReadMarkStyle
@@ -188,6 +190,20 @@ class SettingsViewModel(
 
     fun setPostReplyStyle(value: PostReplyStyle) {
         viewModelScope.launch { settings.setPostReplyStyle(value) }
+    }
+
+    fun setHideUserSignatures(value: Boolean) {
+        viewModelScope.launch { settings.setHideUserSignatures(value) }
+    }
+    fun setCommentRewardsDisplayMode(value: CommentRewardsDisplayMode) {
+        viewModelScope.launch { settings.setCommentRewardsDisplayMode(value) }
+    }
+    fun setKeepCommentRewardsAfterLimit(value: Boolean) {
+        viewModelScope.launch { settings.setKeepCommentRewardsAfterLimit(value) }
+    }
+
+    fun setNestedReplyMode(value: NestedReplyMode) {
+        viewModelScope.launch { settings.setNestedReplyMode(value) }
     }
 
     fun setAccountBadgeStyle(value: AccountBadgeStyle) {

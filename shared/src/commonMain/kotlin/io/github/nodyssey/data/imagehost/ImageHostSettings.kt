@@ -1,7 +1,9 @@
 package io.github.nodyssey.data.imagehost
 
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -29,7 +31,14 @@ class LegacyNodeImageKeyMigration(
         currentData[ImageHostKeys.SELECTED] == null
 
     override suspend fun migrate(currentData: Preferences): Preferences {
-        val legacyKey = runCatching { readLegacyKey() }.getOrNull()?.trim()?.ifBlank { null }
+        // Only a genuinely corrupt legacy store is treated as absent: transient I/O failures and
+        // coroutine cancellation must propagate so `SELECTED` is not written prematurely and
+        // DataStore retries migration on the next read.
+        val legacyKey = try {
+            readLegacyKey()
+        } catch (_: CorruptionException) {
+            null
+        }?.trim()?.ifBlank { null }
 
         return currentData.toMutablePreferences().apply {
             set(ImageHostKeys.SELECTED, ImageHostProvider.DEFAULT.id)
@@ -37,8 +46,7 @@ class LegacyNodeImageKeyMigration(
         }
     }
 
-    // The old file is left in place rather than deleted: it costs a few hundred bytes, and a
-    // downgrade to the previous version then still finds the key it expects.
+    // The final migration handles both corrupt stores and successfully encrypted keys.
     override suspend fun cleanUp() = Unit
 }
 
@@ -50,9 +58,6 @@ class LegacyNodeImageKeyMigration(
  */
 val LEGACY_NODE_IMAGE_KEY = stringPreferencesKey("api-key")
 
-// Public rather than `internal` only because the test that pins it is still in `:app`: the
-// fakes it shares with the ViewModel tests are one file, and two copies of a fake drift. Step
-// D1 brings `ui/` down here and the whole test tree with it.
 internal object ImageHostKeys {
     val SELECTED = stringPreferencesKey("selected")
 
@@ -109,7 +114,39 @@ class ImageHostSecretEncryptionMigration(private val cipher: SecretCipher) : Dat
     override suspend fun cleanUp() = Unit
 }
 
+/**
+ * Removes the legacy single-host `nodeimage` store once the multi-host store no longer needs it.
+ *
+ * Runs after [LegacyNodeImageKeyMigration] and [ImageHostSecretEncryptionMigration]. Deletion runs
+ * in [cleanUp] — after DataStore has persisted the migrated preferences — and only when `SELECTED`
+ * is present and `nodeimage.token` is not left in plaintext. If keystore encryption failed, this
+ * migration does not run so the legacy credential is preserved until a later launch encrypts it.
+ *
+ * Because it inspects the current store state rather than whether [LegacyNodeImageKeyMigration] ran
+ * in this process, it also performs one-time compensating cleanup for installs that migrated on an
+ * earlier version which left `nodeimage.preferences_pb` behind.
+ */
+class LegacyNodeImageCleanupMigration(
+    private val hasLegacyStore: suspend () -> Boolean,
+    private val clearLegacyStore: suspend () -> Unit,
+) : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData.isSafeToClearLegacyNodeImage() && hasLegacyStore()
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData
+
+    override suspend fun cleanUp() {
+        clearLegacyStore()
+    }
+}
+
+private fun Preferences.isSafeToClearLegacyNodeImage(): Boolean =
+    this[ImageHostKeys.SELECTED] != null &&
+        !this[ImageHostKeys.token(ImageHostProvider.NODE_IMAGE)].orEmpty().isPlaintextSecret()
+
 private fun String.isPlaintextSecret() = isNotEmpty() && !SecretCipher.isEncrypted(this)
+
+class ImageHostEncryptionException : Exception()
 
 /** The stored side of 图床设置. Split from [ImageHostRepository] so the HTTP half can be faked alone. */
 interface ImageHostSettings {
@@ -120,6 +157,7 @@ interface ImageHostSettings {
 
     suspend fun select(provider: ImageHostProvider)
 
+    /** @throws ImageHostEncryptionException if any credential cannot be encrypted. */
     suspend fun save(config: ImageHostConfig)
 
     /**
@@ -139,18 +177,13 @@ interface ImageHostSettings {
  * re-pasting a token: the one that was there before is still there when the user switches back.
  * That is the whole reason the configs are kept per provider rather than as a single current record.
  *
- * Nothing here leaves the device — except that a DataStore file is part of the cloud backup, which
- * `data_extraction_rules.xml` only holds the Room database and the WebView cookies out of. So on
- * Android the credentials go in encrypted — see [ImageHostSecretKeys] for which values those are and
- * [io.github.nodyssey.data.security.SecretCipher] for what encrypted means here — while iOS keeps the
- * whole file out of backup and the credentials in it as typed. These are the user's
- * own credentials on services this app does not run, and the only place they are ever sent is the
- * host they belong to.
+ * Both platforms exclude this file from backup. Android also encrypts credentials at rest.
  */
 class DataStoreImageHostSettings(
     private val dataStore: DataStore<Preferences>,
     /** The same cipher [ImageHostSecretEncryptionMigration] runs with, unless a test says otherwise. */
     private val cipher: SecretCipher,
+    private val clearLegacyStore: suspend () -> Unit = {},
 ) : ImageHostSettings {
     private val preferences: Flow<Preferences> = dataStore.data
         .catch { throwable -> if (throwable is IOException) emit(emptyPreferences()) else throw throwable }
@@ -166,49 +199,25 @@ class DataStoreImageHostSettings(
     }
 
     override suspend fun save(config: ImageHostConfig) {
-        val encryptedToken = encryptOrNull(config.token) ?: return
-        val encryptedHeaderValue =
-            if (config.provider == ImageHostProvider.CUSTOM) {
-                encryptOrNull(config.custom.headerValue) ?: return
-            } else {
-                ""
-            }
-        val encryptedFormFields =
-            if (config.provider == ImageHostProvider.CUSTOM) {
-                encryptOrNull(config.custom.formFields) ?: return
-            } else {
-                ""
-            }
-        dataStore.edit { preferences ->
-            preferences[ImageHostKeys.token(config.provider)] = encryptedToken
+        val updated = dataStore.edit { preferences ->
+            preferences.putSecret(ImageHostKeys.token(config.provider), config.token)
             preferences[ImageHostKeys.siteUrl(config.provider)] = config.siteUrl.normalizedSiteUrl()
             if (config.provider != ImageHostProvider.CUSTOM) return@edit
             preferences[ImageHostKeys.CUSTOM_FILE_FIELD] = config.custom.fileField.trim()
             preferences[ImageHostKeys.CUSTOM_HEADER_NAME] = config.custom.headerName.trim()
-            preferences[ImageHostKeys.CUSTOM_HEADER_VALUE] = encryptedHeaderValue
-            preferences[ImageHostKeys.CUSTOM_FORM_FIELDS] = encryptedFormFields
+            preferences.putSecret(ImageHostKeys.CUSTOM_HEADER_VALUE, config.custom.headerValue)
+            preferences.putSecret(ImageHostKeys.CUSTOM_FORM_FIELDS, config.custom.formFields)
             preferences[ImageHostKeys.CUSTOM_URL_PATH] = config.custom.urlPath.trim()
             preferences[ImageHostKeys.CUSTOM_URL_PREFIX] = config.custom.urlPrefix.trim()
         }
+        if (config.provider == ImageHostProvider.NODE_IMAGE && updated.isSafeToClearLegacyNodeImage()) clearLegacyStore()
     }
 
     override suspend fun disconnect(provider: ImageHostProvider) {
-        dataStore.edit { preferences ->
+        val updated = dataStore.edit { preferences ->
             preferences.remove(ImageHostKeys.token(provider))
             if (provider != ImageHostProvider.CUSTOM) return@edit
-            // A custom host keeps its credential in one of two places, and which one is the user's
-            // choice: a header value, or a `token=…` line among the form fields. Both go — and so
-            // does the rest of the record, which is the one place this provider cannot be treated
-            // like the other five.
-            //
-            // For them the token *is* the connection: take it away and [ImageHostConfig.problem]
-            // answers MISSING_TOKEN, the host reads as 未连接, and the address left behind is a
-            // convenience for the next token. A custom host may legitimately need no credential at
-            // all, so the same clear leaves a configuration that is still complete — still
-            // `isConfigured`, still shown as 已连接 on the next visit, still the address every
-            // attachment goes to. That is the opposite of what 断开 says it does, and it left no way
-            // to remove a custom host at all: an empty address cannot be saved over it either,
-            // because saving validates first.
+            // Custom uploads can work without a token, so remove the whole configuration.
             preferences.remove(ImageHostKeys.siteUrl(provider))
             preferences.remove(ImageHostKeys.CUSTOM_FILE_FIELD)
             preferences.remove(ImageHostKeys.CUSTOM_HEADER_NAME)
@@ -217,36 +226,28 @@ class DataStoreImageHostSettings(
             preferences.remove(ImageHostKeys.CUSTOM_URL_PATH)
             preferences.remove(ImageHostKeys.CUSTOM_URL_PREFIX)
         }
+        if (provider == ImageHostProvider.NODE_IMAGE && updated.isSafeToClearLegacyNodeImage()) clearLegacyStore()
     }
 
     private fun Preferences.readConfig(provider: ImageHostProvider) = ImageHostConfig(
         provider = provider,
         siteUrl = this[ImageHostKeys.siteUrl(provider)].orEmpty(),
         token = secret(ImageHostKeys.token(provider)),
-        custom = CustomHostFields(
-            // Each falls back to the field's own default rather than to empty: an unset 取值路径
-            // should read `url`, which is what most uploaders answer with, not a blank that fails
-            // validation before the user has typed anything.
-            fileField = this[ImageHostKeys.CUSTOM_FILE_FIELD] ?: CustomHostFields().fileField,
-            headerName = this[ImageHostKeys.CUSTOM_HEADER_NAME].orEmpty(),
-            headerValue = secret(ImageHostKeys.CUSTOM_HEADER_VALUE),
-            formFields = secret(ImageHostKeys.CUSTOM_FORM_FIELDS),
-            urlPath = this[ImageHostKeys.CUSTOM_URL_PATH] ?: CustomHostFields().urlPath,
-            urlPrefix = this[ImageHostKeys.CUSTOM_URL_PREFIX].orEmpty(),
-        ),
+        custom = if (provider == ImageHostProvider.CUSTOM) readCustomFields() else CustomHostFields(),
     )
 
-    /**
-     * A credential on its way out.
-     *
-     * A device that cannot encrypt returns `null` rather than storing the credential in the clear:
-     * callers abort the write so an empty store stays empty (no plaintext leak) while an existing
-     * working credential is left intact rather than overwritten with blank.
-     */
-    private fun encryptOrNull(value: String): String? {
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) return ""
-        return cipher.encrypt(trimmed)
+    private fun Preferences.readCustomFields() = CustomHostFields(
+        fileField = this[ImageHostKeys.CUSTOM_FILE_FIELD] ?: CustomHostFields().fileField,
+        headerName = this[ImageHostKeys.CUSTOM_HEADER_NAME].orEmpty(),
+        headerValue = secret(ImageHostKeys.CUSTOM_HEADER_VALUE),
+        formFields = secret(ImageHostKeys.CUSTOM_FORM_FIELDS),
+        urlPath = this[ImageHostKeys.CUSTOM_URL_PATH] ?: CustomHostFields().urlPath,
+        urlPrefix = this[ImageHostKeys.CUSTOM_URL_PREFIX].orEmpty(),
+    )
+
+    // Throw inside edit so DataStore rolls back the entire configuration, including the URL.
+    private fun MutablePreferences.putSecret(key: Preferences.Key<String>, value: String) {
+        this[key] = cipher.encrypt(value.trim()) ?: throw ImageHostEncryptionException()
     }
 
     /**

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import io.github.nodyssey.data.probe.ProbeBillingCycle
+import io.github.nodyssey.data.probe.ProbeError
 import io.github.nodyssey.data.probe.ProbeHistory
 import io.github.nodyssey.data.probe.ProbeHistoryKind
 import io.github.nodyssey.data.probe.ProbeHistoryRange
@@ -27,9 +28,12 @@ import io.github.nodyssey.data.probe.ProbeSnapshot
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.probe_history_latency
 import io.github.nodyssey.ui.resources.probe_history_title
+import io.github.nodyssey.ui.resources.probe_verify_challenge
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +47,67 @@ import org.robolectric.annotation.GraphicsMode
 class ProbeNodeScreenTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun `CFSM history Turnstile error exposes verification and retries only after success`() {
+        val panel = ProbePanel(
+            id = "cfsm",
+            name = "CFSM",
+            address = "https://cf.example",
+            kind = ProbeKind.CFSM,
+            snapshot = ProbeSnapshot(
+                listOf(ProbeNode("n1", "Node", null, null, true, 1_000L, null, null, null, null, null, null, null)),
+                1_000L,
+            ),
+        )
+        val node = panel.snapshot.nodes.single()
+        val key = ProbeHistoryKey(panel.address, panel.kind, node.id, ProbeHistoryRange.ONE_HOUR, ProbeHistoryKind.RESOURCES)
+        val state = ProbeUiState(
+            panels = listOf(panel),
+            history = mapOf(key to ProbeHistoryUiState(0, error = ProbeError.TURNSTILE_REQUIRED)),
+        )
+        var openAddress: String? = null
+        var historyRequests = 0
+        var lastKey: ProbeHistoryKey? = null
+        var lastForceRefresh = false
+        var requestedRetry: (() -> Unit)? = null
+        compose.setContent {
+            PlazaTheme {
+                ProbeNodeScreen(
+                    state = state,
+                    panelId = panel.id,
+                    nodeId = node.id,
+                    historyRevision = 0,
+                    onBack = {},
+                    onRefresh = {},
+                    onLoadHistory = { _, _, loadedKey, _, force ->
+                        historyRequests++
+                        lastKey = loadedKey
+                        lastForceRefresh = force
+                    },
+                    onOpenTurnstile = { address, kind, retry ->
+                        assertEquals(ProbeKind.CFSM, kind)
+                        openAddress = address
+                        requestedRetry = retry
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+        val verifyLabel = runBlocking { getString(Res.string.probe_verify_challenge) }
+        compose.onNodeWithText(verifyLabel).performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        val requestsBeforeVerification = historyRequests
+        compose.onNodeWithText(verifyLabel).performClick()
+        compose.waitForIdle()
+        assertEquals(panel.address, openAddress)
+        assertEquals("opening/cancelling verification does not retry history", requestsBeforeVerification, historyRequests)
+        requestedRetry?.invoke()
+        compose.waitForIdle()
+        assertEquals(requestsBeforeVerification + 1, historyRequests)
+        assertEquals(key, lastKey)
+        assertTrue("verification explicitly forces the original history operation", lastForceRefresh)
+    }
 
     @Test
     fun `tapping a carrier row in the bottom latency card focuses it and scrolls back up to the history chart`() {

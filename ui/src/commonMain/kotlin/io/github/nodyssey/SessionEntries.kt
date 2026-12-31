@@ -19,7 +19,7 @@ import io.github.nodyssey.ui.login.WebViewRoute
  * for the capture rules they all share.
  */
 internal fun EntryProviderScope<NavKey>.sessionEntries(nav: StackEntryScope) = with(nav) {
-    entry<SignInKey> {
+    entry<SignInKey> { key ->
         val viewModel: SignInViewModel = viewModel(factory = SignInViewModel.factory(container))
         val accounts = container.accountRepository?.state?.collectAsStateWithLifecycle()?.value
         SignInRoute(
@@ -35,15 +35,16 @@ internal fun EntryProviderScope<NavKey>.sessionEntries(nav: StackEntryScope) = w
                 if (container.accountRepository?.state?.value?.adding == true) {
                     container.accountRepository?.cancelAdd()
                 } else {
-                    backStack.removeLastOrNull()
+                    pop(key)
                 }
             },
             // The screen that asked for a session is underneath; dropping this one puts the
             // user back on it, and its own reload keys on the session generation.
-            onSignedIn = { backStack.removeLastOrNull() },
+            onSignedIn = { pop(key) },
             onUseWebSignIn = {
-                backStack.removeLastOrNull()
-                backStack.add(WebKey(signInUrl, siteTitle, WebViewGoal.SIGN_IN))
+                if (pop(key)) {
+                    backStack.add(WebKey(signInUrl, siteTitle, WebViewGoal.SIGN_IN))
+                }
             },
             // 忘记密码 and 还没有账号 both land on the site's own sign-in page, on top of this
             // screen rather than instead of it. Neither has a verified URL of its own, and a
@@ -58,14 +59,15 @@ internal fun EntryProviderScope<NavKey>.sessionEntries(nav: StackEntryScope) = w
             // is denying already in the jar. See [Site.oneTapSignIn].
             onOneTapSignIn = {
                 ActiveSite.current.oneTapSignIn?.let { oneTap ->
-                    backStack.removeLastOrNull()
-                    backStack.add(
-                        WebKey(
-                            NodeSeekSite.BASE_URL + oneTap.path,
-                            siteTitle,
-                            WebViewGoal.ONE_TAP_SIGN_IN,
-                        ),
-                    )
+                    if (pop(key)) {
+                        backStack.add(
+                            WebKey(
+                                NodeSeekSite.BASE_URL + oneTap.path,
+                                siteTitle,
+                                WebViewGoal.ONE_TAP_SIGN_IN,
+                            ),
+                        )
+                    }
                 }
             },
         )
@@ -88,7 +90,7 @@ internal fun EntryProviderScope<NavKey>.sessionEntries(nav: StackEntryScope) = w
                 if (container.accountRepository?.state?.value?.adding == true && !container.sessionRepository.peek().isSignedIn) {
                     container.accountRepository?.cancelAdd()
                 } else {
-                    backStack.removeLastOrNull()
+                    pop(key)
                 }
             },
             isBound = bindingViewModel::isBound,

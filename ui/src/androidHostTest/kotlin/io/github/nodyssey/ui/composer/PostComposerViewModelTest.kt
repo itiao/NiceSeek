@@ -165,6 +165,28 @@ class PostComposerViewModelTest {
         assertTrue(viewModel.uiState.value.canPublish)
     }
 
+    @Test
+    fun `200 code point title validation applies to main posts but not replies`() = runTest(dispatcher) {
+        val tooLong = "😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH + 1)
+        val mainEditor = FakePostEditor(PostEditContent(tooLong, PostPermission.PUBLIC, "正文"))
+        val mainViewModel = viewModel(editTarget = openingPost, editor = mainEditor)
+        advanceUntilIdle()
+        assertEquals(PostComposerViewModel.MAX_TITLE_LENGTH + 1, unicodeCodePointCount(mainViewModel.uiState.value.title))
+        assertFalse(mainViewModel.uiState.value.canPublish)
+        mainViewModel.publish { error("over-limit main-post title must not publish") }
+        advanceUntilIdle()
+        assertNull(mainEditor.savedContent)
+
+        val replyEditor = FakePostEditor(PostEditContent(tooLong, PostPermission.PUBLIC, "回复"))
+        val replyViewModel = viewModel(editTarget = reply, editor = replyEditor)
+        advanceUntilIdle()
+        assertFalse(replyViewModel.uiState.value.isThreadLevelEdit)
+        assertTrue(replyViewModel.uiState.value.canPublish)
+        replyViewModel.publish {}
+        advanceUntilIdle()
+        assertEquals(tooLong, replyEditor.savedContent?.title)
+    }
+
     /**
      * An edit is a change to something already posted. Autosaving one would put it in the recovery
      * dialog on the next 发新帖, offering to publish somebody's edit as a new thread.
@@ -353,6 +375,18 @@ class PostComposerViewModelTest {
         assertEquals("旧标题", viewModel.titleState.text.toString())
         assertTrue(viewModel.bodyState.text.startsWith("旧正文"))
         assertTrue(viewModel.bodyState.text.endsWith("分享的正文"))
+    }
+
+    @Test
+    fun `shared title truncates at 200 code points without splitting a surrogate pair`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        viewModel.receiveShare(
+            ComposerShare(title = "😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH + 1), text = null, images = emptyList()),
+        )
+        advanceUntilIdle()
+        assertEquals("😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH), viewModel.titleState.text.toString())
+        assertEquals(PostComposerViewModel.MAX_TITLE_LENGTH, unicodeCodePointCount(viewModel.titleState.text))
     }
 
     @Test

@@ -107,6 +107,8 @@ import io.github.nodyssey.data.imagehost.DataStoreImageHostSettings
 import io.github.nodyssey.data.imagehost.DefaultImageHostRepository
 import io.github.nodyssey.data.imagehost.ImageHostRepository
 import io.github.nodyssey.data.imagehost.createOkHttpNodeImageAuthSession
+import io.github.nodyssey.data.local.createNodeSeekDatabase
+import io.github.nodyssey.data.local.databaseFileName
 import io.github.nodyssey.data.lottery.LotteryRepository
 import io.github.nodyssey.data.lottery.LotteryStore
 import io.github.nodyssey.data.lottery.NetworkLotteryRepository
@@ -119,6 +121,7 @@ import io.github.nodyssey.data.offline.OfflineSettingsStore
 import io.github.nodyssey.data.offline.OkHttpOfflineImageSource
 import io.github.nodyssey.data.offline.RoomOfflineLibrary
 import io.github.nodyssey.data.offline.WorkManagerOfflineScheduler
+import io.github.nodyssey.data.offline.migrateInactiveOfflineImages
 import io.github.nodyssey.data.probe.DataStoreProbeCredentialStore
 import io.github.nodyssey.data.probe.DefaultProbeRepository
 import io.github.nodyssey.data.probe.ProbeChallengeCookieJar
@@ -236,8 +239,14 @@ interface AndroidAppContainer : AppContainer {
      */
     val imageContentClient: OkHttpClient
 
+    /** Per-site offline image store shared between Coil's interceptor and the download engine. */
+    val offlineFileStore: AndroidOfflineFileStore
+
     /** 提醒关键词 and 追踪新回复's half of the background poll. Android-only: iOS has no poll yet. */
     val backgroundAlerts: BackgroundAlertChecker
+
+    /** Opens SQLite and builds the primary HTTP client off the main thread during cold start. */
+    suspend fun warmUp() {}
 }
 
 class DefaultAppContainer(
@@ -729,6 +738,25 @@ class DefaultAppContainer(
 
     /** The offline-first SSOT. Everything below reads from it; only the data sources write to it. */
     private val database by lazy { databases.get(site) }
+    override suspend fun warmUp() {
+        runCatchingExceptCancellation { database.cacheSessionDao().find() }
+        runCatchingExceptCancellation { okHttpClient }
+        runCatchingExceptCancellation {
+            if (offlineFileStore.legacyImages?.pending == true) {
+                (offlineLibrary as? RoomOfflineLibrary)?.ensureLegacyMigrated()
+            }
+        }
+        val active = ActiveSite.current
+        migrateInactiveOfflineImages(
+            active = active,
+            filesFor = { AndroidOfflineFileStore.of(appContext.filesDir, it) },
+            databaseFiles = {
+                val directory = requireNotNull(appContext.getDatabasePath(databaseFileName(active)).parentFile)
+                requireNotNull(directory.list()).asList()
+            },
+            openDatabase = { createNodeSeekDatabase(appContext, it) },
+        )
+    }
 
     private val remotePosts by lazy { NetworkPostDataSource(htmlClient, dispatchers, clock) }
 
@@ -842,11 +870,14 @@ class DefaultAppContainer(
         NetworkUserSpaceRepository(jsonClient, dispatchers)
     }
 
+    override val offlineFileStore: AndroidOfflineFileStore by lazy {
+        AndroidOfflineFileStore.of(appContext.filesDir, ActiveSite.current)
+    }
     override val offlineLibrary: OfflineLibrary by lazy {
         RoomOfflineLibrary(
             dao = database.offlineDao(),
             remote = remotePosts,
-            files = AndroidOfflineFileStore.of(appContext.filesDir),
+            files = offlineFileStore,
             // The app's own client, so a stored picture arrives under the same cookies and headers
             // as one on screen — see [OkHttpOfflineImageSource]. Lazily, because building it starts
             // the proxy machinery and a graph that never downloads anything should not pay for that.
@@ -993,7 +1024,11 @@ class DefaultAppContainer(
     override val imageHostRepository: ImageHostRepository by lazy {
         val supportsNodeImageAuth = site == Site.NODESEEK
         DefaultImageHostRepository(
-            settings = DataStoreImageHostSettings(appContext.imageHostDataStore, KeystoreSecretCipher()),
+            settings = DataStoreImageHostSettings(
+                appContext.imageHostDataStore,
+                KeystoreSecretCipher(),
+                clearLegacyStore = { appContext.clearLegacyNodeImageStore() },
+            ),
             // Not wrapped in `DynamicSignTransport`: that signature is NodeSeek's, and these are six
             // third parties. [transport] is the forum's.
             http = OkHttpTransport(imageHostClient),

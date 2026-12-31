@@ -69,6 +69,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.data.NotificationTab
 import io.github.nodyssey.data.session.AccountRepository
@@ -76,6 +77,8 @@ import io.github.nodyssey.data.settings.BottomBarStyle
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
+import io.github.nodyssey.ui.assets.CommentRewardsViewModel
+import io.github.nodyssey.ui.assets.LocalCommentRewards
 import io.github.nodyssey.ui.assets.PendingAttendance
 import io.github.nodyssey.ui.common.FloatingBottomBarVisibility
 import io.github.nodyssey.ui.common.LocalBottomBarPosition
@@ -105,6 +108,7 @@ import io.github.nodyssey.ui.navigation.NodysseyNavigationItems
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.notifications.NotificationsViewModel
 import io.github.nodyssey.ui.postlist.HomeFeedStates
+import io.github.nodyssey.ui.postlist.LocalFeedBackdrop
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.about_privacy
 import io.github.nodyssey.ui.resources.about_rss
@@ -128,7 +132,6 @@ import io.github.plaza.designsys.component.PlazaSnackbar
 import io.github.plaza.designsys.theme.LocalEinkMode
 import io.github.plaza.designsys.theme.LocalLiquidGlassBackdrop
 import io.github.plaza.designsys.theme.LocalPlazaLayers
-import io.github.plaza.designsys.theme.backdropGlass
 import io.github.plaza.designsys.theme.liquidGlassBackdropSource
 import io.github.plaza.designsys.theme.rememberLiquidGlassBackdrop
 import kotlinx.coroutines.flow.first
@@ -152,7 +155,7 @@ fun MainNavigation(
     )
     val historySession by container.sessionRepository.state.collectAsStateWithLifecycle()
     LaunchedEffect(historySession.isSignedIn, historySession.fingerprint) {
-        container.postRepository.reconcileSession(historySession.isSignedIn, historySession.fingerprint)
+        container.postRepository.reconcileSession(historySession.isSignedIn, historySession.accountFingerprint)
         if (historySession.isSignedIn) {
             runCatchingExceptCancellation {
                 val profile = container.profileRepository.profile()
@@ -186,15 +189,17 @@ fun MainNavigation(
     val notificationsViewModel: NotificationsViewModel =
         viewModel(factory = NotificationsViewModel.factory(container))
     val notificationsState by notificationsViewModel.uiState.collectAsStateWithLifecycle()
+    val commentRewards: CommentRewardsViewModel =
+        viewModel(factory = CommentRewardsViewModel.factory(container))
     val mailMonitor: MailMonitorViewModel =
         viewModel(factory = MailMonitorViewModel.factory(container))
     val mailNotice by mailMonitor.notice.collectAsStateWithLifecycle()
-    // The tab badge is only as fresh as the last count fetch, and nothing used to fetch again once
-    // the app was running. This root outlives every tab, so its ON_RESUME is "the app came back to
-    // the foreground" — the moment a badge grown stale overnight is most visibly wrong.
-    LifecycleResumeEffect(Unit) {
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(notificationsViewModel) {
         notificationsViewModel.refreshIfStale()
-        onPauseOrDispose {}
+        val polling = scope.launch { notificationsViewModel.pollUnreadCounts() }
+        commentRewards.foreground()
+        onPauseOrDispose { polling.cancel() }
     }
 
     /*
@@ -325,8 +330,6 @@ fun MainNavigation(
     LaunchedEffect(showNavigationSuite) {
         if (showNavigationSuite) navigationSuiteState.show() else navigationSuiteState.hide()
     }
-
-    val scope = rememberCoroutineScope()
 
     /*
      * Where something outside the app has asked us to go.
@@ -687,15 +690,21 @@ fun MainNavigation(
         val bottomBarVisibility = remember { MutableTransitionState(useFloatingBottomBar && showNavigationSuite) }
         bottomBarVisibility.targetState = useFloatingBottomBar && showNavigationSuite
         var composedNotices by remember { mutableIntStateOf(0) }
+        // On return the pager is stationary beneath the departing thread. Sample it once for
+        // both the feed controls and tabs, without recording the moving navigation scene.
+        var previewingBack by remember { mutableStateOf(false) }
+        val feedBackdrop = rememberFeedBackdrop(backStack, previewingBack, enabled = !isListDetailExpanded)
+        val bottomBarVisible =
+            bottomBarVisibility.currentState || bottomBarVisibility.targetState || !bottomBarVisibility.isIdle
         // Keep capture through both exit animations. SnackbarHost may draw an outgoing notice
         // after currentSnackbarData clears, or overlap it with the next notice in the queue.
         val navBackdrop = rememberLiquidGlassBackdrop(
             layers.page,
-            enabled = layers.backdropGlass && (
-                bottomBarVisibility.currentState || bottomBarVisibility.targetState || !bottomBarVisibility.isIdle ||
-                    clipboardSnackbar.currentSnackbarData != null || composedNotices > 0
+            enabled = feedBackdrop == null && (
+                bottomBarVisible || clipboardSnackbar.currentSnackbarData != null || composedNotices > 0
                 ),
         )
+        val floatingBackdrop = feedBackdrop ?: navBackdrop
         Box(Modifier.fillMaxSize()) {
             SinglePaneHingeAvoidance(
                 excludedBounds = if (isListDetailExpanded) emptyList() else paneDirective.excludedBounds,
@@ -738,6 +747,7 @@ fun MainNavigation(
                         )
                     }
                     CompositionLocalProvider(
+                        LocalFeedBackdrop provides feedBackdrop,
                         // 网络自检 from any screen's network-error state — see [LocalOpenNetworkCheck].
                         LocalOpenNetworkCheck provides { openNetworkCheck() },
                         LocalKeepBottomBarVisibleOnScroll provides (touchExploration || isListDetailExpanded),
@@ -746,6 +756,7 @@ fun MainNavigation(
                         LocalOpenReportCompare provides { openReportCompare() },
                         // 表情管理, 添加表情 and 图床 from an editor's emoji panel, onto whichever tab the editor is in.
                         LocalStickerNavigation provides stickerNavigation,
+                        LocalCommentRewards provides commentRewards,
                     ) {
                         val navigateBack: () -> Unit = {
                             if (backStack.size > 1) {
@@ -761,12 +772,13 @@ fun MainNavigation(
                             sceneStrategies = listOf(listDetailSceneStrategy),
                             sharedTransitionScope = this@SharedTransitionLayout,
                             sharedThreadTransitions = !isListDetailExpanded,
+                            onBackPreviewChange = { previewingBack = it },
                             onBack = navigateBack,
                         )
                     }
                 }
             }
-            CompositionLocalProvider(LocalLiquidGlassBackdrop provides navBackdrop) {
+            CompositionLocalProvider(LocalLiquidGlassBackdrop provides floatingBackdrop) {
                 FloatingBottomBarVisibility(
                     visibleState = bottomBarVisibility,
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -789,7 +801,7 @@ fun MainNavigation(
                     )
                 }
             }
-            CompositionLocalProvider(LocalLiquidGlassBackdrop provides navBackdrop) {
+            CompositionLocalProvider(LocalLiquidGlassBackdrop provides floatingBackdrop) {
                 val clipboardSnackbarBottomClearance by animateDpAsState(
                     targetValue = if (useFloatingBottomBar && showNavigationSuite) bottomBarClearance else 0.dp,
                     animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -811,6 +823,14 @@ fun MainNavigation(
             }
         }
     }
+}
+
+/** Keep one pager layer from the first back preview through the committed pop. */
+@Composable
+internal fun rememberFeedBackdrop(backStack: List<NavKey>, previewingBack: Boolean, enabled: Boolean = true): LayerBackdrop? {
+    val previewingFeed = previewingBack && backStack.lastOrNull() is PostDetailKey &&
+        backStack.getOrNull(backStack.lastIndex - 1) == PostListKey
+    return rememberLiquidGlassBackdrop(enabled = enabled && (previewingFeed || backStack.lastOrNull() == PostListKey))
 }
 
 @Composable
@@ -1157,6 +1177,37 @@ internal fun List<NavKey>.detailBeside(list: NavKey): NavKey? {
 }
 
 /**
+ * Pops [key] off this stack without ever removing the root entry or an unrelated screen underneath.
+ *
+ * A screen animating out stays composed for the length of its exit transition, so a second tap on
+ * its back arrow — or a race between a manual close and an auto-close (sign-in, web view, publish) —
+ * can invoke its exit callback twice. Popping blindly removes whatever sits underneath, which on a
+ * depth-2 stack empties the stack and crashes `NavDisplay`, and on a deeper stack skips a screen.
+ *
+ * In a two-pane layout ([listDetailExpanded]), a [PaneRole.LIST] screen (`SearchKey`,
+ * `UserSpaceKey`) remains visible beside the [PaneRole.DETAIL] screens opened from it; tapping its
+ * back arrow dismisses that list together with the details sitting above it.
+ *
+ * @return `true` if [key] was removed; callers that replace the screen only push the successor when
+ *   this returns `true`.
+ */
+internal fun MutableList<NavKey>.popEntry(
+    key: NavKey,
+    listDetailExpanded: Boolean = false,
+): Boolean {
+    val index = indexOfLast { it === key }
+    if (index <= 0) return false
+    val isTop = index == lastIndex
+    val isVisibleListPane =
+        listDetailExpanded &&
+            paneRoleOf(key) == PaneRole.LIST &&
+            ((index + 1) until size).all { paneRoleOf(this[it]) == PaneRole.DETAIL }
+    if (!isTop && !isVisibleListPane) return false
+    while (size > index) removeAt(lastIndex)
+    return true
+}
+
+/**
  * Opens [detail] from a row of [list].
  *
  * With both panes on screen it takes the detail half over from whatever was open there, the way
@@ -1196,13 +1247,11 @@ internal fun MutableList<NavKey>.openFromList(
  * other half: the arrow on the left closed the right, and only a second press left the list. On a
  * narrow window the list is the top and this is the same single pop.
  */
-internal fun MutableList<NavKey>.closeList(list: NavKey) {
+internal fun MutableList<NavKey>.closeList(list: NavKey): Boolean {
     val index = indexOfLast { it === list }
-    if (index < 0) {
-        removeLastOrNull()
-        return
-    }
+    if (index < 0 || (index + 1..lastIndex).any { paneRoleOf(this[it]) != PaneRole.DETAIL }) return false
     while (size > index) removeAt(lastIndex)
+    return true
 }
 
 /**
@@ -1270,9 +1319,7 @@ internal fun stackScopedEntryProvider(
         // scene interrupted mid-entrance. Omit removed content so it cannot intercept input; remove
         // this guard when NavDisplay can finish an interrupted non-animated pop immediately.
         if (predictiveBack() || backStack.any { it === key }) {
-            CompositionLocalProvider(
-                LocalFloatingBottomBarHeight provides floatingBottomBarHeight(key),
-            ) {
+            CompositionLocalProvider(LocalFloatingBottomBarHeight provides floatingBottomBarHeight(key)) {
                 if (key is PostDetailKey) ThreadSharedTransition { entry.Content() } else entry.Content()
             }
         }

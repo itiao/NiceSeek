@@ -35,6 +35,20 @@ import kotlin.math.roundToLong
 import kotlin.time.Instant
 
 private const val CFSM_TURNSTILE_VERIFIED_TTL_MILLIS = 3_600_000L
+private const val CFSM_TURNSTILE_SITE_KEY_MIN_LENGTH = 16
+private const val CFSM_TURNSTILE_SITE_KEY_MAX_LENGTH = 256
+private const val CFSM_TURNSTILE_RESPONSE_MAX_LENGTH = 2_048
+private const val CFSM_TURNSTILE_PROOF_MAX_LENGTH = 4_096
+
+private fun String.isTurnstileSiteKey(): Boolean =
+    length in CFSM_TURNSTILE_SITE_KEY_MIN_LENGTH..CFSM_TURNSTILE_SITE_KEY_MAX_LENGTH &&
+        all { it.isAsciiAlphaNumeric() || it == '_' || it == '-' }
+
+private fun String.isTurnstileCredential(maxLength: Int): Boolean =
+    isNotEmpty() && length <= maxLength && all { it in '!'..'~' }
+
+private fun Char.isAsciiAlphaNumeric(): Boolean =
+    this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 
 /** Adapts each panel's public wire format to the same node model. */
 internal class ProbePanelClient(private val http: HttpTransport) {
@@ -49,7 +63,7 @@ internal class ProbePanelClient(private val http: HttpTransport) {
 
     suspend fun loadCfsmTurnstileChallenge(origin: String): ProbeTurnstileChallenge = panelRequest {
         val config = read<CfsmConfigResponse>(HttpRequest("$origin/api/config"))
-        val siteKey = config.turnstileSiteKey?.takeIf(String::isNotBlank)
+        val siteKey = config.turnstileSiteKey?.takeIf(String::isTurnstileSiteKey)
         if (config.turnstileEnabled != true || siteKey == null) {
             throw ProbeException(ProbeError.UNSUPPORTED)
         }
@@ -57,7 +71,7 @@ internal class ProbePanelClient(private val http: HttpTransport) {
     }
 
     suspend fun submitCfsmTurnstileToken(origin: String, token: String, nowMillis: Long): Unit = panelRequest {
-        if (token.isBlank() || token.any { it == '\r' || it == '\n' }) {
+        if (!token.isTurnstileCredential(CFSM_TURNSTILE_RESPONSE_MAX_LENGTH)) {
             throw ProbeException(ProbeError.CREDENTIALS)
         }
         val config = read<CfsmConfigResponse>(
@@ -66,7 +80,9 @@ internal class ProbePanelClient(private val http: HttpTransport) {
                 headers = mapOf("X-Turnstile-Token" to token),
             ),
         )
-        val verified = config.turnstileVerified?.takeIf(String::isNotBlank)
+        val verified = config.turnstileVerified?.takeIf {
+            it.isTurnstileCredential(CFSM_TURNSTILE_PROOF_MAX_LENGTH)
+        }
             ?: throw ProbeException(ProbeError.TURNSTILE_REQUIRED)
         turnstileMutex.withLock {
             turnstileCredentials[origin] = VerifiedTurnstileCredential(

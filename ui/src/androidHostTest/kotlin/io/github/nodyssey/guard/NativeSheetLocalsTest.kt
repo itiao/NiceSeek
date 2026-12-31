@@ -30,6 +30,7 @@ class NativeSheetLocalsTest {
             "LocalThreadBackGestureInProgress" to "transition scope of the presenting composition",
             // The tab bar under the presenting screen. The sheet covers it and keeps its own safe area.
             "LocalFloatingBottomBarHeight" to "tab bar under the presenting screen",
+            "LocalFeedBackdrop" to "pager capture shared with the presenting screen's tab bar",
             "LocalFixedBottomBarHeight" to "tab bar under the presenting screen",
             "LocalBottomBarSafeAreaOverlap" to "tab bar under the presenting screen",
             "LocalKeepBottomBarVisibleOnScroll" to "tab bar under the presenting screen",
@@ -40,6 +41,13 @@ class NativeSheetLocalsTest {
             "LocalFiveItemBottomNavigation" to "Android-only restored bottom navigation",
             // The CFSM verification widget is an Android WebView; iOS is out of this Android-only change.
             "LocalTurnstileOrigin" to "origin bound to the Android-only CFSM Turnstile WebView",
+            "LocalHideUserSignatures" to "only thread content renders these signatures; sheet content does not",
+            "LocalConfigureModalSheetWindow" to "used only by the Android Material fallback; iOS native sheets do not read it",
+            // These common locals are integrated on Android only; changing iOS native-sheet forwarding is out of scope.
+            "LocalActiveHoliday" to "Android-only holiday theme integration; iOS native-sheet forwarding is out of scope",
+            "LocalHolidayActions" to "Android-only holiday theme integration; iOS native-sheet forwarding is out of scope",
+            "LocalHolidayDate" to "Android-only holiday theme integration; iOS native-sheet forwarding is out of scope",
+            "LocalQuoteReferenceAction" to "Android-only quote-preview wiring; iOS native-sheet forwarding is out of scope",
         )
 
     private val designsysNotForwarded =

@@ -430,7 +430,7 @@ private fun AttendanceState(
 }
 
 @Composable
-private fun DailyQuota.label(): String {
+internal fun DailyQuota.label(): String {
     // Read into locals first: `used` and `total` are `val`s in another module, where the compiler
     // will not smart-cast a null check into the branch that uses them.
     val used = used
@@ -442,7 +442,7 @@ private fun DailyQuota.label(): String {
     }
 }
 
-private fun DailyQuota.progress(): Float? {
+internal fun DailyQuota.progress(): Float? {
     val cap = total?.takeIf { it > 0 } ?: return null
     val current = used ?: return null
     return (current.toFloat() / cap).coerceIn(0f, 1f)

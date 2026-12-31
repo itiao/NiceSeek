@@ -112,7 +112,9 @@ import io.github.nodyssey.data.MessageRecovery
 import io.github.nodyssey.data.composer.ImageAttachment
 import io.github.nodyssey.data.composer.PickedImage
 import io.github.nodyssey.data.contentPreview
+import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.SiteErrorState
+import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.shortMessage
 import io.github.nodyssey.ui.common.siteErrorRecovery
 import io.github.nodyssey.ui.common.webViewUrl
@@ -150,6 +152,10 @@ import io.github.nodyssey.ui.resources.message_status_sent
 import io.github.nodyssey.ui.resources.message_status_uncertain
 import io.github.nodyssey.ui.resources.message_sync_paused
 import io.github.nodyssey.ui.resources.message_thread_empty
+import io.github.nodyssey.ui.resources.message_thread_note_add
+import io.github.nodyssey.ui.resources.message_thread_note_edit
+import io.github.nodyssey.ui.resources.message_thread_note_empty
+import io.github.nodyssey.ui.resources.message_thread_note_section
 import io.github.nodyssey.ui.resources.message_thread_open_space
 import io.github.nodyssey.ui.resources.message_thread_profile
 import io.github.nodyssey.ui.resources.message_thread_profile_caution
@@ -170,6 +176,8 @@ import io.github.nodyssey.ui.resources.messages_scam_warning_new_account_summary
 import io.github.nodyssey.ui.resources.messages_scam_warning_title
 import io.github.nodyssey.ui.resources.messages_thread_joined_days
 import io.github.nodyssey.ui.resources.notification_time_pair
+import io.github.nodyssey.ui.resources.user_note_action
+import io.github.nodyssey.ui.resources.user_notes_ungrouped
 import io.github.nodyssey.ui.richtext.PostRichContent
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.core.richtext.InlineNode
@@ -548,6 +556,11 @@ private fun ThreadTopBar(
     onOpenBrowser: () -> Unit,
 ) {
     var profileOpen by rememberSaveable(state.uid) { mutableStateOf(false) }
+    val isSystem = state.userName == MessageConversation.SYSTEM_NAME
+    val userNotes = LocalUserNotes.current
+    val peerNote = userNotes.entryFor(state.uid)
+    val peerGroup = userNotes.groupFor(state.uid)
+    val onEditNote = { userNotes.edit(state.uid, state.userName) }
     val layers = LocalPlazaLayers.current
     val page = layers.page
     val statusBars = WindowInsets.statusBars
@@ -603,18 +616,27 @@ private fun ThreadTopBar(
                     ) {
                         UserAvatar(url = state.avatarUrl, name = state.userName, size = 40.dp)
                         Column {
-                            Text(
-                                // Blank until the thread loads when it was opened by a link, which
-                                // names a uid and nothing else; every other way in knows the name.
-                                if (state.userName.isBlank()) {
-                                    stringResource(Res.string.message_thread_title_unknown)
-                                } else {
-                                    state.userName
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    // Blank until the thread loads when it was opened by a link, which
+                                    // names a uid and nothing else; every other way in knows the name.
+                                    if (state.userName.isBlank()) {
+                                        stringResource(Res.string.message_thread_title_unknown)
+                                    } else {
+                                        state.userName
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (!isSystem) {
+                                    UserNoteTag(state.uid, Modifier.weight(1f, fill = false))
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -656,7 +678,12 @@ private fun ThreadTopBar(
                         }
                     }
                 },
-                actions = { ThreadMenu(onOpenBrowser = onOpenBrowser) },
+                actions = {
+                    ThreadMenu(
+                        onOpenBrowser = onOpenBrowser,
+                        onEditNote = if (isSystem) null else onEditNote,
+                    )
+                },
             )
         }
     }
@@ -678,6 +705,67 @@ private fun ThreadTopBar(
             }
             state.joinedDays?.let { days ->
                 Text(stringResource(Res.string.messages_thread_joined_days, days), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (!isSystem) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.message_thread_note_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = {
+                                    profileOpen = false
+                                    onEditNote()
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (peerNote != null) {
+                                            Res.string.message_thread_note_edit
+                                        } else {
+                                            Res.string.message_thread_note_add
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        if (peerNote != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
+                                UserNoteTag(state.uid, Modifier.weight(1f, fill = false))
+                                Text(
+                                    text = peerGroup?.name ?: stringResource(Res.string.user_notes_ungrouped),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(Res.string.message_thread_note_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             Text(
                 stringResource(Res.string.message_thread_profile_caution),
@@ -1568,10 +1656,13 @@ private fun ToolTile(
 }
 
 @Composable
-private fun ThreadMenu(onOpenBrowser: () -> Unit) {
+private fun ThreadMenu(
+    onOpenBrowser: () -> Unit,
+    onEditNote: (() -> Unit)? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
     val layers = LocalPlazaLayers.current
-    AdaptiveGlassButton(action = threadMenuAction(onOpenBrowser), modifier = Modifier.size(40.dp)) {
+    AdaptiveGlassButton(action = threadMenuAction(onEditNote = onEditNote, onOpenBrowser = onOpenBrowser), modifier = Modifier.size(40.dp)) {
         Box {
             IconButton(onClick = { expanded = true }) {
                 PlazaIcon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.action_more))
@@ -1584,6 +1675,15 @@ private fun ThreadMenu(onOpenBrowser: () -> Unit) {
                 shadowElevation = if (layers.shadows) 8.dp else 0.dp,
                 border = layers.cardBorderStroke,
             ) {
+                if (onEditNote != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.user_note_action)) },
+                        onClick = {
+                            expanded = false
+                            onEditNote()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.action_open_in_browser)) },
                     onClick = {
@@ -1597,19 +1697,33 @@ private fun ThreadMenu(onOpenBrowser: () -> Unit) {
 }
 
 @Composable
-internal fun threadMenuAction(onOpenBrowser: () -> Unit): GlassAction =
+internal fun threadMenuAction(
+    onEditNote: (() -> Unit)? = null,
+    onOpenBrowser: () -> Unit,
+): GlassAction =
     GlassAction(
         label = stringResource(Res.string.action_more),
         onClick = {},
         symbol = "ellipsis",
         menu =
-        listOf(
-            GlassMenuAction(
-                label = stringResource(Res.string.action_open_in_browser),
-                onClick = onOpenBrowser,
-                symbol = "safari",
-            ),
-        ),
+        buildList {
+            if (onEditNote != null) {
+                add(
+                    GlassMenuAction(
+                        label = stringResource(Res.string.user_note_action),
+                        onClick = onEditNote,
+                        symbol = "tag",
+                    ),
+                )
+            }
+            add(
+                GlassMenuAction(
+                    label = stringResource(Res.string.action_open_in_browser),
+                    onClick = onOpenBrowser,
+                    symbol = "safari",
+                ),
+            )
+        },
     )
 
 /**

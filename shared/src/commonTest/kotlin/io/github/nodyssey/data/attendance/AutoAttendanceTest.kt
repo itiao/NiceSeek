@@ -10,6 +10,7 @@ import io.github.nodyssey.data.AttendanceBoardEntry
 import io.github.nodyssey.data.AttendanceMode
 import io.github.nodyssey.data.AttendanceResult
 import io.github.nodyssey.data.AttendanceStatus
+import io.github.nodyssey.data.DailyQuota
 import io.github.nodyssey.data.GrowthSnapshot
 import io.github.nodyssey.data.ProfileRepository
 import io.github.nodyssey.data.UserProfile
@@ -309,6 +310,7 @@ class AutoAttendanceTest {
         var beforeSign: suspend () -> Unit = {}
         override fun observeAttendanceStatus() = MutableStateFlow<AttendanceStatus?>(null)
         override suspend fun growth(): GrowthSnapshot = error("unused")
+        override suspend fun commentQuota(): DailyQuota = error("unused")
         override suspend fun attendanceBoard(page: Int): List<AttendanceBoardEntry> = error("unused")
         override suspend fun refreshAttendanceStatus(uid: Long): AttendanceStatus {
             checks++

@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -629,7 +628,7 @@ private fun EditorContent(
         if (state.isThreadLevelEdit) {
             TitleField(
                 titleState = titleState,
-                length = state.title.length,
+                length = unicodeCodePointCount(state.title),
                 onNext = { focusRequester.requestFocus() },
                 onFocused = { editorState.closePanels() },
             )
@@ -787,7 +786,7 @@ private fun TitleField(
 ) {
     // Borderless and large (1d): the title is the first line of the page rather than a form field,
     // and at 22sp it already reads as the heading the thread will show. It wraps instead of
-    // scrolling sideways, because a 60-character title on one line is a title nobody can proofread.
+    // scrolling sideways, because a 200-character title on one line is a title nobody can proofread.
     EditorTextField(
         state = titleState,
         hint = stringResource(Res.string.composer_title_hint),
@@ -799,7 +798,7 @@ private fun TitleField(
         // cut composing text out from under the IME, which made the field stutter mid-word.
         // Wrapping is the only reason this is MultiLine; a title is still one line to the site, so a
         // pasted or typed line break is dropped rather than published.
-        inputTransformation = NoLineBreaks.maxLength(PostComposerViewModel.MAX_TITLE_LENGTH),
+        inputTransformation = TitleInputTransformation,
         // Multi-line fields get a return key by default, and here it would only ever be dropped.
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         onKeyboardAction = { onNext() },
@@ -836,10 +835,36 @@ private const val TITLE_MAX_LINES = 3
  */
 internal object NoLineBreaks : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
-        val text = asCharSequence()
-        for (index in text.indices.reversed()) {
-            if (text[index] == '\n' || text[index] == '\r') replace(index, index + 1, "")
+        removeTitleLineBreaks()
+    }
+
+    fun applyTo(buffer: TextFieldBuffer) {
+        with(buffer) { transformInput() }
+    }
+}
+
+/**
+ * Keeps the site's 200-code-point limit in the input layer. Reverting an over-limit insertion
+ * preserves the existing selection; when loading a legacy title already over the cap, deletions
+ * remain possible and only net growth is rejected.
+ */
+internal object TitleInputTransformation : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val originalCount = unicodeCodePointCount(originalText)
+        NoLineBreaks.applyTo(this)
+        val currentCount = unicodeCodePointCount(asCharSequence())
+        if (currentCount > PostComposerViewModel.MAX_TITLE_LENGTH &&
+            (originalCount <= PostComposerViewModel.MAX_TITLE_LENGTH || currentCount > originalCount)
+        ) {
+            revertAllChanges()
         }
+    }
+}
+
+private fun TextFieldBuffer.removeTitleLineBreaks() {
+    val text = asCharSequence()
+    for (index in text.indices.reversed()) {
+        if (text[index] == '\n' || text[index] == '\r') replace(index, index + 1, "")
     }
 }
 

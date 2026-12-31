@@ -258,6 +258,7 @@ internal fun UserResultGroup(
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        UserNoteTag(user.uid, Modifier.weight(1f, fill = false))
                     }
                 },
                 supportingContent = { Text(userDetail(user)) },

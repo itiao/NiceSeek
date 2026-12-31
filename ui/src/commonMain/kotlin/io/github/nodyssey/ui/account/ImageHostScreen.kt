@@ -285,7 +285,7 @@ fun ImageHostScreen(
                 title = stringResource(Res.string.imagehost_title),
                 state = appBarState,
                 onBack = onBack,
-                actions = if (state.connected && state.provider.browsable) {
+                actions = if (!state.busy && state.connected && state.provider.browsable) {
                     listOf(
                         TopBarAction(
                             glass = GlassAction(
@@ -312,7 +312,17 @@ fun ImageHostScreen(
             verticalArrangement = Arrangement.spacedBy(SettingsItemGap),
         ) {
             ProviderCard(selected = state.provider, onSelect = onSelectProvider)
-
+            if (state.isLoading) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Spacing.lg),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    PlazaSpinner(Modifier.describedAsLoading(), size = 22.dp)
+                }
+                return@Column
+            }
             ConnectionCard(
                 state = state,
                 onConnectNodeImage = onConnectNodeImage,
@@ -493,7 +503,7 @@ private fun ConnectionCard(
         if (state.provider == ImageHostProvider.NODE_IMAGE && state.supportsAutoConnect) {
             MediumButton(
                 onClick = onConnectNodeImage,
-                enabled = !state.isConnectingNodeImage,
+                enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(if (state.isConnectingNodeImage) Res.string.imagehost_connecting else Res.string.imagehost_auto_connect))
@@ -503,11 +513,16 @@ private fun ConnectionCard(
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             if (state.connected) {
-                MediumButton(onClick = onDisconnect, style = MediumButtonStyle.Tonal, modifier = Modifier.weight(1f)) {
+                MediumButton(
+                    onClick = onDisconnect,
+                    enabled = !state.busy,
+                    style = MediumButtonStyle.Tonal,
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(Res.string.imagehost_clear_key))
                 }
             }
-            MediumButton(onClick = onSave, modifier = Modifier.weight(1f)) {
+            MediumButton(onClick = onSave, enabled = !state.busy, busy = state.isSaving, modifier = Modifier.weight(1f)) {
                 Text(stringResource(if (state.connected) Res.string.imagehost_key_replace else Res.string.imagehost_key_save))
             }
         }
@@ -699,7 +714,7 @@ private fun ImagesSection(
     onOpenSite: () -> Unit,
 ) {
     when {
-        state.isLoadingImages -> Row(
+        state.isSaving || state.isLoadingImages -> Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Spacing.lg),

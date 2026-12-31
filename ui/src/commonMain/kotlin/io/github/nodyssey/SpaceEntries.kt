@@ -29,6 +29,8 @@ import io.github.nodyssey.ui.space.FollowRoute
 import io.github.nodyssey.ui.space.FollowViewModel
 import io.github.nodyssey.ui.space.UserSpaceRoute
 import io.github.nodyssey.ui.space.UserSpaceViewModel
+import io.github.nodyssey.ui.usernotes.UserNotesRoute
+import io.github.nodyssey.ui.usernotes.UserNotesViewModel
 
 /**
  * A person and their things: the space page, and the 我的 lists — 收藏, 浏览历史, 关注, 资产.
@@ -145,7 +147,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
             )
         FollowRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onUserClick = openSpace,
             // `/fans` only exists for the signed-in user, so it follows the app's rule for
             // authenticated pages: the session's own web view, never the system browser.
@@ -158,14 +160,29 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<AssetsKey> {
+    entry<UserNotesKey> { key ->
+        val viewModel: UserNotesViewModel =
+            viewModel(factory = UserNotesViewModel.factory(container))
+        UserNotesRoute(
+            viewModel = viewModel,
+            onBack = { pop(key) },
+            onOpenUser = openSpace,
+            onMessageUser = { uid, name -> backStack.add(MessageThreadKey(uid, name)) },
+            onSignIn = { backStack.add(SignInKey) },
+            onVerify = { url ->
+                backStack.add(WebKey(url, siteTitle, WebViewGoal.CHALLENGE))
+            },
+        )
+    }
+
+    entry<AssetsKey> { key ->
         val viewModel: AssetsViewModel =
             viewModel(factory = AssetsViewModel.factory(container))
         val attendance = pendingAttendance.pending
         LaunchedEffect(attendance) { pendingAttendance.take()?.let(viewModel::signInForToday) }
         AssetsRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             onChickenLedger = { backStack.add(CreditKey) },
             onStardust = { backStack.add(StardustKey) },
             // In-app, not the system browser: a Cloudflare pass earned out there lands in
@@ -177,12 +194,12 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<CreditKey> {
+    entry<CreditKey> { key ->
         val viewModel: CreditViewModel =
             viewModel(factory = CreditViewModel.factory(container))
         CreditRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // `/credit` needs the session's cookies, so it opens in the app's own web view
             // like every other authenticated page. It is now the fallback rather than the
             // destination: the native list above is the ledger, and this is where a
@@ -199,7 +216,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         )
     }
 
-    entry<StardustKey> {
+    entry<StardustKey> { key ->
         val viewModel: StardustViewModel = viewModel(factory = StardustViewModel.factory(container))
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         // The ledger URL is per-member, so it exists only once the profile call has said who
@@ -207,7 +224,7 @@ internal fun EntryProviderScope<NavKey>.spaceEntries(nav: StackEntryScope) = wit
         val ledgerUrl = state.uid?.let { NodeSeekSite.BASE_URL + NodeSeekSite.stardustPath(it) }
         StardustRoute(
             viewModel = viewModel,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = { pop(key) },
             // The ledger needs the session's cookies, so it opens in-app like every other
             // authenticated page rather than in the cookie-less system browser.
             onOpenBrowser = {

@@ -2,8 +2,13 @@ package io.github.nodyssey.ui.settings
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import io.github.nodyssey.data.attendance.AutoAttendanceConfig
 import io.github.nodyssey.data.settings.DisplayDensity
+import io.github.nodyssey.data.settings.NestedReplyMode
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.ReadMarkStyle
 import io.github.nodyssey.data.settings.ReportFormat
@@ -179,6 +185,25 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `nested reply mode segment offers four choices with a hint and sends the selected mode`() {
+        var selected: NestedReplyMode? = null
+        showSettings(
+            state = { SettingsUiState(UserSettings(nestedReplyMode = NestedReplyMode.GROUPED)) },
+            onNestedReplyModeChange = { selected = it },
+        )
+        composeRule.onNodeWithText("楼中楼").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("归组").performScrollTo().assertIsSelected()
+        composeRule.onNode(hasText("关闭") and hasAnySibling(hasText("归组"))).assertIsNotSelected()
+        composeRule.onNodeWithText("树状").assertIsNotSelected()
+        composeRule.onNodeWithText("内嵌").assertIsNotSelected()
+        composeRule.onNodeWithText("归组折叠至主楼，树状按层级连线展开，内嵌保留原楼层；点按引用均先原地预览")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("树状").performClick()
+        composeRule.runOnIdle { assertEquals(NestedReplyMode.TREE, selected) }
+    }
+
+    @Test
     fun `display density segment sends the selected density enum`() {
         var selected: DisplayDensity? = null
         showSettings(
@@ -243,6 +268,7 @@ class SettingsScreenTest {
         onReportFormatChange: (ReportFormat) -> Unit = {},
         onPadLayoutModeChange: (PadLayoutMode) -> Unit = {},
         onDisplayDensityChange: (DisplayDensity) -> Unit = {},
+        onNestedReplyModeChange: (NestedReplyMode) -> Unit = {},
         onClearCache: () -> Unit = {},
         onOpenDoh: () -> Unit = {},
     ) {
@@ -269,6 +295,7 @@ class SettingsScreenTest {
                     onUpdateDevChannelChange = {},
                     onPadLayoutModeChange = onPadLayoutModeChange,
                     onDisplayDensityChange = onDisplayDensityChange,
+                    onNestedReplyModeChange = onNestedReplyModeChange,
                     onClearCache = onClearCache,
                     onOpenDoh = onOpenDoh,
                 )

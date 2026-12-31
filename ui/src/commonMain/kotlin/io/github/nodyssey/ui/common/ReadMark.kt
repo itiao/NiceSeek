@@ -60,14 +60,18 @@ private fun ReadMarkPaint.tints(isRead: Boolean): Boolean =
 /**
  * The fill for a card, given its read state: the theme's card colour, or the mark's.
  *
- * Pass the answer to `LayerCard(containerColor = …)`. 墨水屏模式 gets the plain card back — a colour
- * difference is what that mode exists to remove, and [readMarkDimsTitle] takes over as the mark there.
+ * Pass the answer to `LayerCard(containerColor = …)`. 墨水屏模式 uses a paper-grey fill for a read
+ * BLOCK card; DIM leaves the card white and lets the title's grey ink carry the state.
  */
 @Composable
 fun readMarkCardColor(isRead: Boolean): Color {
     val paint = LocalReadMarkPaint.current
-    val card = LocalPlazaLayers.current.card
-    if (!paint.tints(isRead) || LocalEinkMode.current) return card
+    val layers = LocalPlazaLayers.current
+    val card = layers.card
+    if (LocalEinkMode.current) {
+        return if (paint.style == ReadMarkStyle.BLOCK && isRead) layers.inset else card
+    }
+    if (!paint.tints(isRead)) return card
     val source = (paint.color ?: MaterialTheme.colorScheme.primary).toPlazaSeedHct()
     val tone = if (LocalPlazaDarkTheme.current) MARK_TINT_TONE_DARK else MARK_TINT_TONE_LIGHT
     return PlazaSeedHct(hue = source.hue, chroma = min(source.chroma, MARK_TINT_CHROMA), tone = tone).toColor()
@@ -89,15 +93,15 @@ fun readMarkDimsTitle(isRead: Boolean): Boolean =
         // The unread half is the one painted, so the read half keeps this as its mark.
         ReadMarkStyle.UNREAD_BLOCK -> isRead
 
-        // Never drawn beside the tint — this is 墨水屏模式's substitute for it.
-        ReadMarkStyle.BLOCK -> isRead && LocalEinkMode.current
+        // BLOCK carries its state in the paper-grey card in 墨水屏模式; keep its ink strong.
+        ReadMarkStyle.BLOCK -> false
 
         ReadMarkStyle.OFF -> false
     }
 
 /**
- * A title's ink: the state is drawn, so the title keeps its contrast; in [ReadMarkStyle.DIM] the
- * read half drops to the scheme's secondary ink, which is the whole of what that style does.
+ * A title's ink: BLOCK keeps full contrast over its fill, while DIM uses the scheme's grey secondary
+ * ink as the only state cue, including on electronic paper.
  */
 @Composable
 fun readMarkTitleColor(isRead: Boolean): Color =

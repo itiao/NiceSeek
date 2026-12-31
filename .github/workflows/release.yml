@@ -80,8 +80,8 @@ jobs:
           tag="${{ github.event.inputs.tag || github.ref_name }}"
           # `v*` also matches `v2-experiment`, and workflow_dispatch takes whatever is typed into it —
           # including another app's tag, which would be built as Nodyssey and published under its name.
-          if ! printf '%s' "$tag" | grep -qE '^v[0-9]+(\.[0-9]+)*(-(test|dev)\.[0-9]+)?$'; then
-            echo "::error::$tag is not a Nodyssey release tag; those are shaped vX.Y.Z, vX.Y.Z-test.N or legacy vX.Y.Z-dev.N." >&2
+          if ! printf '%s' "$tag" | grep -qE '^v[0-9]+(\.[0-9]+)*(-(test|dev)\.[0-9]+|-beta(\.[0-9]+)?)?$'; then
+            echo "::error::$tag is not a Nodyssey release tag; those are shaped vX.Y.Z, vX.Y.Z-beta, vX.Y.Z-test.N or legacy vX.Y.Z-dev.N." >&2
             exit 1
           fi
           version="${tag#v}"

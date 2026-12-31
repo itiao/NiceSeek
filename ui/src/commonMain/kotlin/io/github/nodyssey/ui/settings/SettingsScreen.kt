@@ -23,7 +23,9 @@ import io.github.nodyssey.data.dns.DohServer
 import io.github.nodyssey.data.proxy.ProxyType
 import io.github.nodyssey.data.settings.AccountBadgeStyle
 import io.github.nodyssey.data.settings.AppLanguage
+import io.github.nodyssey.data.settings.CommentRewardsDisplayMode
 import io.github.nodyssey.data.settings.DisplayDensity
+import io.github.nodyssey.data.settings.NestedReplyMode
 import io.github.nodyssey.data.settings.PadLayoutMode
 import io.github.nodyssey.data.settings.PostReplyStyle
 import io.github.nodyssey.data.settings.ReadMarkStyle
@@ -31,6 +33,7 @@ import io.github.nodyssey.data.settings.ReportFormat
 import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.data.settings.ThemeMode
 import io.github.nodyssey.data.settings.UserSettings
+import io.github.nodyssey.notifications.hasForumAlerts
 import io.github.nodyssey.ui.account.shortNameRes
 import io.github.nodyssey.ui.common.clipboardPostPromptSupported
 import io.github.nodyssey.ui.common.rememberDisplayRefreshRates
@@ -65,6 +68,11 @@ import io.github.nodyssey.ui.resources.settings_clear_cache
 import io.github.nodyssey.ui.resources.settings_clear_cache_size
 import io.github.nodyssey.ui.resources.settings_clipboard_post
 import io.github.nodyssey.ui.resources.settings_clipboard_post_hint
+import io.github.nodyssey.ui.resources.settings_comment_rewards
+import io.github.nodyssey.ui.resources.settings_comment_rewards_after_reply
+import io.github.nodyssey.ui.resources.settings_comment_rewards_hint
+import io.github.nodyssey.ui.resources.settings_comment_rewards_off
+import io.github.nodyssey.ui.resources.settings_comment_rewards_pill
 import io.github.nodyssey.ui.resources.settings_display_density
 import io.github.nodyssey.ui.resources.settings_display_density_compact
 import io.github.nodyssey.ui.resources.settings_display_density_hint
@@ -74,17 +82,28 @@ import io.github.nodyssey.ui.resources.settings_doh_summary_chain
 import io.github.nodyssey.ui.resources.settings_eink
 import io.github.nodyssey.ui.resources.settings_eink_hint
 import io.github.nodyssey.ui.resources.settings_entry_off
+import io.github.nodyssey.ui.resources.settings_hide_user_signatures
+import io.github.nodyssey.ui.resources.settings_hide_user_signatures_hint
 import io.github.nodyssey.ui.resources.settings_home_page_bar
 import io.github.nodyssey.ui.resources.settings_home_page_bar_hint
+import io.github.nodyssey.ui.resources.settings_keep_comment_rewards_after_limit
+import io.github.nodyssey.ui.resources.settings_keep_comment_rewards_after_limit_hint
 import io.github.nodyssey.ui.resources.settings_language
 import io.github.nodyssey.ui.resources.settings_language_restart_hint
 import io.github.nodyssey.ui.resources.settings_language_system
 import io.github.nodyssey.ui.resources.settings_language_zh_hans
 import io.github.nodyssey.ui.resources.settings_licenses
+import io.github.nodyssey.ui.resources.settings_nested_replies
+import io.github.nodyssey.ui.resources.settings_nested_replies_grouped
+import io.github.nodyssey.ui.resources.settings_nested_replies_hint
+import io.github.nodyssey.ui.resources.settings_nested_replies_inline
+import io.github.nodyssey.ui.resources.settings_nested_replies_off
+import io.github.nodyssey.ui.resources.settings_nested_replies_tree
 import io.github.nodyssey.ui.resources.settings_network
 import io.github.nodyssey.ui.resources.settings_network_check_entry
 import io.github.nodyssey.ui.resources.settings_notify_summary_every
 import io.github.nodyssey.ui.resources.settings_notify_summary_quiet
+import io.github.nodyssey.ui.resources.settings_notify_summary_system
 import io.github.nodyssey.ui.resources.settings_notify_summary_unavailable
 import io.github.nodyssey.ui.resources.settings_one_hand
 import io.github.nodyssey.ui.resources.settings_one_hand_hint
@@ -198,6 +217,10 @@ fun SettingsRoute(
         onPredictiveBackChange = viewModel::setPredictiveBack,
         onPostReplyStyleChange = viewModel::setPostReplyStyle,
         onShowAuthorAccountInfoChange = viewModel::setShowAuthorAccountInfo,
+        onHideUserSignaturesChange = viewModel::setHideUserSignatures,
+        onCommentRewardsDisplayModeChange = viewModel::setCommentRewardsDisplayMode,
+        onKeepCommentRewardsAfterLimitChange = viewModel::setKeepCommentRewardsAfterLimit,
+        onNestedReplyModeChange = viewModel::setNestedReplyMode,
         onAccountBadgeStyleChange = viewModel::setAccountBadgeStyle,
         onSearchHistoryLimitChange = viewModel::setSearchHistoryLimit,
         onEinkModeChange = viewModel::setEinkMode,
@@ -273,6 +296,10 @@ fun SettingsScreen(
     onPredictiveBackChange: (Boolean) -> Unit = {},
     onPostReplyStyleChange: (PostReplyStyle) -> Unit = {},
     onShowAuthorAccountInfoChange: (Boolean) -> Unit = {},
+    onHideUserSignaturesChange: (Boolean) -> Unit = {},
+    onCommentRewardsDisplayModeChange: (CommentRewardsDisplayMode) -> Unit = {},
+    onKeepCommentRewardsAfterLimitChange: (Boolean) -> Unit = {},
+    onNestedReplyModeChange: (NestedReplyMode) -> Unit = {},
     onAccountBadgeStyleChange: (AccountBadgeStyle) -> Unit = {},
     onSearchHistoryLimitChange: (Int) -> Unit = {},
     /** Null hides 识别剪贴板中的帖子: a platform where reading the clipboard costs a prompt each time. */
@@ -283,7 +310,7 @@ fun SettingsScreen(
     onAutoAttendanceModeChange: (AttendanceMode) -> Unit = {},
     onSearchAvatarChange: (Boolean) -> Unit = {},
     onSearchAvatarSizeChange: (Int) -> Unit = {},
-    backgroundPollingSupported: Boolean = platformHasBackgroundNotificationPolling,
+    notificationPolling: NotificationPolling = platformNotificationPolling,
     updateChecksSupported: Boolean = platformHasUpdateChecks,
 ) {
     val settings = state.settings
@@ -432,6 +459,7 @@ fun SettingsScreen(
             ),
         )
         add(postReplyStyleChoice(settings.postReplyStyle, onPostReplyStyleChange))
+        add(nestedReplyModeChoice(settings.nestedReplyMode, onNestedReplyModeChange))
         add(
             SettingsItem.Toggle(
                 key = "author-account-info",
@@ -442,6 +470,29 @@ fun SettingsScreen(
                 onCheckedChange = onShowAuthorAccountInfoChange,
             ),
         )
+        add(
+            SettingsItem.Toggle(
+                key = "hide-user-signatures",
+                title = stringResource(Res.string.settings_hide_user_signatures),
+                description = stringResource(Res.string.settings_hide_user_signatures_hint),
+                icon = PlazaIcons.VisibilityOff,
+                checked = settings.hideUserSignatures,
+                onCheckedChange = onHideUserSignaturesChange,
+            ),
+        )
+        add(commentRewardsDisplayModeChoice(settings.commentRewardsDisplayMode, onCommentRewardsDisplayModeChange))
+        if (settings.commentRewardsDisplayMode == CommentRewardsDisplayMode.PILL) {
+            add(
+                SettingsItem.Toggle(
+                    key = "keep-comment-rewards-after-limit",
+                    title = stringResource(Res.string.settings_keep_comment_rewards_after_limit),
+                    description = stringResource(Res.string.settings_keep_comment_rewards_after_limit_hint),
+                    icon = PlazaIcons.Poll,
+                    checked = settings.keepCommentRewardsAfterLimit,
+                    onCheckedChange = onKeepCommentRewardsAfterLimitChange,
+                ),
+            )
+        }
         // Only the badge's colour; it has nothing to colour while the badge is hidden.
         if (settings.showAuthorAccountInfo) {
             add(
@@ -578,8 +629,8 @@ fun SettingsScreen(
         items = listOf(
             SettingsItem.Link(
                 key = "notification-settings",
-                title = stringResource(if (backgroundPollingSupported) Res.string.notify_master_title else Res.string.profile_tile_notifications),
-                value = notificationSummary(settings, backgroundPollingSupported),
+                title = stringResource(if (notificationPolling == NotificationPolling.NONE) Res.string.profile_tile_notifications else Res.string.notify_master_title),
+                value = notificationSummary(settings, notificationPolling),
                 onClick = onOpenNotifications,
                 icon = Icons.Default.Notifications,
             ),
@@ -768,18 +819,26 @@ private const val SUBTITLE_SEPARATOR = " · "
  * answers on that screen that change what a reader should expect to see, and when.
  */
 @Composable
-private fun notificationSummary(settings: UserSettings, backgroundPollingSupported: Boolean): String {
-    if (!backgroundPollingSupported) return stringResource(Res.string.settings_notify_summary_unavailable)
-    if (!settings.notificationsEnabled) return stringResource(Res.string.settings_entry_off)
-    val every =
-        stringResource(
-            Res.string.settings_notify_summary_every,
-            stringResource(pollMinutesLabel(settings.notificationPollMinutes)),
-        )
+private fun notificationSummary(settings: UserSettings, notificationPolling: NotificationPolling): String {
+    val enabled = when (notificationPolling) {
+        NotificationPolling.NONE -> return stringResource(Res.string.settings_notify_summary_unavailable)
+        NotificationPolling.FORUM_ONLY -> settings.hasForumAlerts
+        NotificationPolling.FULL -> settings.notificationsEnabled
+    }
+    if (!enabled) return stringResource(Res.string.settings_entry_off)
+    val schedule =
+        if (notificationPolling == NotificationPolling.FORUM_ONLY) {
+            stringResource(Res.string.settings_notify_summary_system)
+        } else {
+            stringResource(
+                Res.string.settings_notify_summary_every,
+                stringResource(pollMinutesLabel(settings.notificationPollMinutes)),
+            )
+        }
     return if (settings.notificationQuietHours) {
-        every + SUBTITLE_SEPARATOR + stringResource(Res.string.settings_notify_summary_quiet)
+        schedule + SUBTITLE_SEPARATOR + stringResource(Res.string.settings_notify_summary_quiet)
     } else {
-        every
+        schedule
     }
 }
 
@@ -922,6 +981,42 @@ private fun postReplyStyleChoice(selected: PostReplyStyle, onSelect: (PostReplyS
         onSelect = onSelect,
         presentation = SettingsChoicePresentation.Segmented,
         description = stringResource(Res.string.settings_post_reply_style_hint),
+    )
+
+@Composable
+private fun nestedReplyModeChoice(selected: NestedReplyMode, onSelect: (NestedReplyMode) -> Unit): SettingsItem.Choice =
+    settingsChoice(
+        key = "nested-reply-mode",
+        title = stringResource(Res.string.settings_nested_replies),
+        choices = listOf(
+            NestedReplyMode.OFF to stringResource(Res.string.settings_nested_replies_off),
+            NestedReplyMode.GROUPED to stringResource(Res.string.settings_nested_replies_grouped),
+            NestedReplyMode.TREE to stringResource(Res.string.settings_nested_replies_tree),
+            NestedReplyMode.INLINE to stringResource(Res.string.settings_nested_replies_inline),
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        presentation = SettingsChoicePresentation.Segmented,
+        description = stringResource(Res.string.settings_nested_replies_hint),
+    )
+
+@Composable
+private fun commentRewardsDisplayModeChoice(
+    selected: CommentRewardsDisplayMode,
+    onSelect: (CommentRewardsDisplayMode) -> Unit,
+): SettingsItem.Choice =
+    settingsChoice(
+        key = "comment-rewards-display-mode",
+        title = stringResource(Res.string.settings_comment_rewards),
+        choices = listOf(
+            CommentRewardsDisplayMode.OFF to stringResource(Res.string.settings_comment_rewards_off),
+            CommentRewardsDisplayMode.AFTER_REPLY to stringResource(Res.string.settings_comment_rewards_after_reply),
+            CommentRewardsDisplayMode.PILL to stringResource(Res.string.settings_comment_rewards_pill),
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        presentation = SettingsChoicePresentation.Segmented,
+        description = stringResource(Res.string.settings_comment_rewards_hint),
     )
 
 private val STICKER_SIZE_RANGE =

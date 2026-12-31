@@ -119,6 +119,7 @@ kotlin {
 
         androidHostTest.dependencies {
             implementation(libs.junit)
+            implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
 
             // The androidx Compose test artifacts, and there is no multiplatform substitute for the

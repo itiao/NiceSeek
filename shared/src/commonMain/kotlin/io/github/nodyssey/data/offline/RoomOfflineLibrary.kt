@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -74,6 +76,25 @@ class RoomOfflineLibrary(
     OfflineThreadReader,
     OfflineDownloads {
     override val isAvailable: Boolean = true
+
+    private val legacyMigrationMutex = Mutex()
+    private var lastMigrationAttempt: Long? = null
+
+    /** Serialize migration with clearAll so a late copy cannot restore cleared files. */
+    suspend fun ensureLegacyMigrated() {
+        val legacy = files.legacyImages ?: return
+        if (!legacy.pending) return
+        withContext(dispatchers.io) {
+            legacyMigrationMutex.withLock {
+                if (!legacy.pending) return@withLock
+                // A full disk must not trigger another scan for each waiting image.
+                val now = clock.nowMillis()
+                if (lastMigrationAttempt?.let { now - it in 0L until 60_000L } == true) return@withLock
+                legacy.migrate(dao.liveFileNames())
+                lastMigrationAttempt = clock.nowMillis()
+            }
+        }
+    }
 
     override val states: Flow<Map<Long, OfflineState>> =
         dao.observeStates().map { rows -> rows.associate { it.postId to it.toState() } }
@@ -149,6 +170,7 @@ class RoomOfflineLibrary(
                 // pages already stored are a fragment, and a fragment under a 已离线 tick is the one
                 // thing this screen must never say.
                 dao.delete(postId)
+                ensureLegacyMigrated()
                 files.sweep(dao.liveFileNames().toSet())
             } else {
                 dao.upsert(row.copy(status = OfflineStatus.DOWNLOADED, progress = null, failure = null))
@@ -158,8 +180,11 @@ class RoomOfflineLibrary(
 
     override suspend fun clearAll() {
         withContext(dispatchers.io) {
-            dao.deleteAll()
-            files.clear()
+            legacyMigrationMutex.withLock {
+                dao.deleteAll()
+                files.clear()
+                files.legacyImages?.migrate(emptyList())
+            }
         }
     }
 
@@ -181,6 +206,7 @@ class RoomOfflineLibrary(
         page: Int,
     ): StoredThreadPage? =
         withContext(dispatchers.io) {
+            ensureLegacyMigrated()
             val row = dao.find(postId) ?: return@withContext null
             val downloadedAt = row.downloadedAtMillis ?: return@withContext null
             if (page < 1 || page > row.totalPages) return@withContext null
@@ -221,6 +247,7 @@ class RoomOfflineLibrary(
 
     override suspend fun drainQueue(): DrainOutcome =
         withContext(dispatchers.io) {
+            ensureLegacyMigrated()
             val settings = settingsStore.settings.first()
             while (true) {
                 val row = dao.nextQueued() ?: break
@@ -462,10 +489,14 @@ class RoomOfflineLibrary(
     override suspend fun sweepExpired() {
         withContext(dispatchers.io) {
             val days = settingsStore.settings.first().retentionDays
-            if (days == OfflineSettings.KEEP_FOREVER) return@withContext
-            val cutoff = clock.nowMillis() - days * MILLIS_PER_DAY
-            dao.expiredIds(cutoff).forEach { dao.delete(it) }
-            files.sweep(dao.liveFileNames().toSet())
+            if (days != OfflineSettings.KEEP_FOREVER) {
+                val cutoff = clock.nowMillis() - days * MILLIS_PER_DAY
+                dao.expiredIds(cutoff).forEach { dao.delete(it) }
+            }
+            ensureLegacyMigrated()
+            if (days != OfflineSettings.KEEP_FOREVER) {
+                files.sweep(dao.liveFileNames().toSet())
+            }
         }
     }
 

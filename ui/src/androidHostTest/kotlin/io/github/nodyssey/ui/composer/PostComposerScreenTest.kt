@@ -3,14 +3,17 @@ package io.github.nodyssey.ui.composer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import io.github.plaza.designsys.theme.PlazaTheme
 import org.junit.Assert.assertEquals
@@ -87,6 +90,33 @@ class PostComposerScreenTest {
 
         assertEquals("Debian 13 上的坑", titleState.text.toString())
         assertEquals(TextRange(6), titleState.selection)
+    }
+
+    @Test
+    fun `title limit counts supplementary characters as code points and blocks growth`() {
+        val initial = "😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH - 1)
+        setScreen(draftState(title = initial))
+        val title = composeRule.onNode(hasSetTextAction() and hasText("😀😀", substring = true))
+        title.performTextInputSelection(TextRange(initial.length))
+        title.performTextInput("😀")
+        assertEquals("😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH), titleState.text.toString())
+        assertEquals(PostComposerViewModel.MAX_TITLE_LENGTH, unicodeCodePointCount(titleState.text))
+
+        title.performTextInput("😀")
+        assertEquals("😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH), titleState.text.toString())
+    }
+
+    @Test
+    fun `legacy over-limit title can shrink but cannot grow further`() {
+        val legacyTitle = "😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH + 2)
+        setScreen(draftState(title = legacyTitle))
+        val title = composeRule.onNode(hasSetTextAction() and hasText("😀😀", substring = true))
+        title.performTextInputSelection(TextRange(legacyTitle.length))
+        title.performKeyInput { pressKey(Key.Backspace) }
+        assertEquals("😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH + 1), titleState.text.toString())
+
+        title.performTextInput("😀")
+        assertEquals("😀".repeat(PostComposerViewModel.MAX_TITLE_LENGTH + 1), titleState.text.toString())
     }
 
     @Test

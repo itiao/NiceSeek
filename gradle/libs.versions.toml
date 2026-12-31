@@ -21,11 +21,11 @@ androidxMaterialIcons = "1.7.8"
 # 1.13.0-alpha01, so a 1.12 line here would have put a 1.13 foundation and runtime under a 1.12 `ui`
 # on Android alone, while the other targets stayed on 1.12 throughout. This keeps every target on one
 # Compose, alpha as it is. Its Android pointers ask for androidx ui 1.13.0-alpha02.
-composeMultiplatform = "1.13.0-alpha01"
+composeMultiplatform = "1.13.0"
 # Material 3 is versioned on its own line in Compose Multiplatform and usually trails the rest of it;
 # at 1.13.0-alpha01 the two happen to meet. On Android it asks for androidx material3 1.5.0-alpha27,
 # which loses to the alpha29 above.
-composeMultiplatformMaterial3 = "1.13.0-alpha01"
+composeMultiplatformMaterial3 = "1.13.0"
 # And the adaptive libraries are a third version line, `org.jetbrains.compose.material3.adaptive`.
 # The newest published. Its Android pointer asks for androidx adaptive 1.3.0, the same as
 # `material3Adaptive` below; the constraint that holds that one forward is idle until the two part.
@@ -53,6 +53,7 @@ conscrypt = "2.7.0"
 jsoup = "1.23.2"
 ksoup = "0.2.6"
 coil = "3.6.3"
+androidsvg = "1.4"
 zoomimage = "1.7.0"
 # libavif, AOMediaCodec's own Android build: the AV1 decoder compiled in, so a device that has
 # none can still be shown an AVIF. The version is libavif's release plus the commit it was cut
@@ -68,7 +69,7 @@ kotlinxDatetime = "0.8.0"
 materialColorUtilities = "5.0.1"
 # Kyant's Compose Multiplatform Liquid Glass / backdrop engine (Apache-2.0). Real-time background
 # layer sampling, blur, vibrancy and SDF lens refraction for floating chrome when 毛玻璃质感 is on.
-backdrop = "2.0.1"
+backdrop = "2.0.2"
 # Kyant's continuous-curvature (G2) rounded rectangles and capsules — the shape library `backdrop`
 # already depends on, declared so `:designsys` can draw its corners with it. Keep it on the version
 # `backdrop` resolves.
@@ -158,6 +159,7 @@ coil-network-core = { module = "io.coil-kt.coil3:coil-network-core", version.ref
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
+androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 zoomimage-coil = { module = "io.github.panpf.zoomimage:zoomimage-compose-coil3", version.ref = "zoomimage" }
 libavif-android = { module = "org.aomedia.avif.android:avif", version.ref = "libavif" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }

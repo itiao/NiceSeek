@@ -235,6 +235,38 @@ class PostListViewModelTest {
             assertNull(repository.thread(42).first())
             assertEquals(null, vm.uiState.value.categorySlug)
         }
+
+    @Test
+    fun `renewing cf_clearance keeps cached threads and refreshes the feed`() =
+        runTest(dispatcher) {
+            remote.listResult = { slug, page ->
+                FakePostRemoteDataSource.page(slug, page, firstId = 10, count = 1, hasNextPage = false)
+            }
+            val repository = OfflineFirstPostRepository(database, remote, clock)
+            repository.refreshThread(postId = 42, page = 1)
+            session.value = SessionState(isSignedIn = true, fingerprint = 7, accountFingerprint = 7, generation = 1)
+            val vm =
+                PostListViewModel(
+                    repository = repository,
+                    categoryRepository = CategoryRepository(failingJson, database.boardDao(), clock),
+                    settingsRepository = testSettingsRepository(backgroundScope),
+                    session = session,
+                )
+            advanceUntilIdle()
+            assertEquals(listOf("post 10"), vm.feed(null).asSnapshot().map { it.summary.title })
+            assertNotNull(repository.thread(42).first())
+            val requestsBefore = remote.listRequests.size
+            // Renewing cf_clearance moves the full cookie fingerprint and generation, but the
+            // signed-in account is unchanged, so its cached threads must not be cleared.
+            session.value = SessionState(isSignedIn = true, fingerprint = 8, accountFingerprint = 7, generation = 2)
+            advanceUntilIdle()
+            assertEquals(listOf("post 10"), vm.feed(null).asSnapshot().map { it.summary.title })
+            assertNotNull("cached thread survives clearance renewal", repository.thread(42).first())
+            assertTrue(
+                "expected a feed refresh, still at $requestsBefore",
+                remote.listRequests.size > requestsBefore,
+            )
+        }
 }
 
 /**

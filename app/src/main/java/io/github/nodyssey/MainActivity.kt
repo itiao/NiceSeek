@@ -76,14 +76,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
-                ProvideWebViewProxy(app.webViewProxy) {
-                    NodysseyRoot(
-                        container = container,
-                        initialSettings = initialSettings,
-                        initialTab = initialTab,
-                        launchRequest = launchRequest,
-                        onLaunchRequestHandled = { launchRequest = null },
-                    )
+                io.github.nodyssey.ui.common.ProvideModalSheetWindowConfiguration {
+                    ProvideWebViewProxy(app.webViewProxy) {
+                        NodysseyRoot(
+                            container = container,
+                            initialSettings = initialSettings,
+                            initialTab = initialTab,
+                            launchRequest = launchRequest,
+                            onLaunchRequestHandled = { launchRequest = null },
+                        )
+                    }
                 }
             }
         }

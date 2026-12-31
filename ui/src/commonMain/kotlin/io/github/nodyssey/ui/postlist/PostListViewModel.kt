@@ -214,9 +214,9 @@ class PostListViewModel(
                 val cleared =
                     repository.reconcileSession(
                         isSignedIn = sessionState.isSignedIn,
-                        fingerprint = sessionState.fingerprint,
+                        fingerprint = sessionState.accountFingerprint,
                     )
-                if (!isInitial && sessionState.isSignedIn && !cleared) {
+                if (!isInitial && !cleared) {
                     repository.invalidateCaches()
                 }
                 feedGeneration.update { generation ->

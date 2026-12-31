@@ -79,6 +79,15 @@ class VersionNamesTest {
     }
 
     @Test
+    fun `beta builds ride the stable channel but sort below the plain release`() {
+        assertFalse(isPreReleaseVersionName("1.4.4-beta"))
+        assertFalse(isPreReleaseVersionName("v1.4.4-beta"))
+        assertTrue(isNewerVersionName("1.4.4-beta", "1.4.3"))
+        assertTrue(isNewerVersionName("1.4.4", "1.4.4-beta"))
+        assertFalse(isNewerVersionName("1.4.4-beta", "1.4.4"))
+    }
+
+    @Test
     fun `build metadata does not make a version newer`() {
         assertEquals(0, compareVersionNames("1.2.0+42", "1.2.0"))
     }

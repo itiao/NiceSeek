@@ -31,8 +31,8 @@ class ImageHostUploaderDiagnosticTest {
                 assertSame(payload, upload.bytes)
                 return HostedImage("1", "photo.webp", "https://example.test/image.webp")
             }
-            override suspend fun images(): List<HostedImage> = emptyList()
-            override suspend fun delete(image: HostedImage) = Unit
+            override suspend fun images(expected: ImageHostConfig?): List<HostedImage> = emptyList()
+            override suspend fun delete(expected: ImageHostConfig, image: HostedImage) = Unit
         }
         val preparer = object : ImagePreparer {
             override suspend fun prepare(source: String, displayName: String): ImageHostUpload = prepared

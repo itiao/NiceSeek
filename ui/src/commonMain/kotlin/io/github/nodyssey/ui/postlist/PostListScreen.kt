@@ -90,12 +90,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.packInts
+import androidx.compose.ui.util.unpackInt1
+import androidx.compose.ui.util.unpackInt2
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import io.github.nodyssey.core.ActiveSite
 import io.github.nodyssey.core.NodeSeekSite
 import io.github.nodyssey.core.Site
@@ -105,6 +109,8 @@ import io.github.nodyssey.data.OfflineFirstPostRepository
 import io.github.nodyssey.data.settings.DisplayDensity
 import io.github.nodyssey.model.FeedSort
 import io.github.nodyssey.model.PostSummary
+import io.github.nodyssey.ui.assets.CommentRewardsPill
+import io.github.nodyssey.ui.assets.commentRewardsState
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.CollapsedRailAction
 import io.github.nodyssey.ui.common.CollapsedRailActionButton
@@ -168,6 +174,11 @@ import io.github.nodyssey.ui.resources.site_switch_signed_in_as
 import io.github.nodyssey.ui.resources.tab_profile
 import io.github.nodyssey.ui.settings.rememberSiteSwitch
 import io.github.nodyssey.ui.settings.siteSwitchRestartsApp
+import io.github.nodyssey.ui.settings.theme.HolidayHeaderPill
+import io.github.nodyssey.ui.settings.theme.LocalHolidayActions
+import io.github.nodyssey.ui.settings.theme.LocalHolidayDate
+import io.github.nodyssey.ui.settings.theme.holidayOn
+import io.github.nodyssey.ui.settings.theme.occurrence
 import io.github.plaza.core.TimeFormat
 import io.github.plaza.designsys.component.AdaptiveGlassButton
 import io.github.plaza.designsys.component.AdaptivePullToRefreshBox
@@ -180,6 +191,7 @@ import io.github.plaza.designsys.component.LayerCard
 import io.github.plaza.designsys.component.LayerCardGap
 import io.github.plaza.designsys.component.LayerPageGutter
 import io.github.plaza.designsys.component.MetaStat
+import io.github.plaza.designsys.component.PlazaDropdownMenu
 import io.github.plaza.designsys.component.PlazaExtendedFab
 import io.github.plaza.designsys.component.PlazaFabHeight
 import io.github.plaza.designsys.component.PlazaIcon
@@ -227,6 +239,7 @@ fun PostListRoute(
     onSearch: () -> Unit,
     onSignIn: () -> Unit,
     onVerify: (String) -> Unit,
+    onManualRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenContentUrl: (String) -> Unit = {},
     onOpenImage: (String) -> Unit = {},
@@ -281,6 +294,7 @@ fun PostListRoute(
         modifier = modifier,
         onNavigationBarHiddenChanged = onNavigationBarHiddenChanged,
         reselectRequests = reselectRequests,
+        onManualRefresh = onManualRefresh,
         onPostPreview = { if (androidPreviewEnabled) previewPost = it },
     )
     if (androidPreviewEnabled) {
@@ -354,6 +368,8 @@ fun PostListScreen(
      * lets two taps in a row read as two requests without the host having to clear a flag afterwards.
      */
     reselectRequests: Int = 0,
+    /** Checks the notification badge after a refresh the reader asked for. */
+    onManualRefresh: () -> Unit = {},
     /** Opens a persistent main-post preview from a list row's long press. */
     onPostPreview: (FeedPost) -> Unit = {},
 ) {
@@ -534,6 +550,7 @@ fun PostListScreen(
              * the pull-to-refresh spinner is already turning while the list animates back — asking
              * for it after the animation would leave the tap looking unanswered for its whole length.
              */
+            onManualRefresh()
             posts.refresh()
             scrollToTop()
         }
@@ -587,6 +604,7 @@ fun PostListScreen(
     val pressHaptics = rememberPlatformHaptics()
     val refreshFeed: () -> Unit = {
         pressHaptics.refreshTriggered()
+        onManualRefresh()
         val resetToFirstPage = state.startPage > FIRST_PAGE
         manualRefreshPending = true
         awaitingFirstPageReset = resetToFirstPage
@@ -640,7 +658,10 @@ fun PostListScreen(
                 error = error,
                 onVerify = onRecoverInBrowser,
                 onSignIn = onSignInClick,
-                onRetry = posts::refresh,
+                onRetry = {
+                    onManualRefresh()
+                    posts.refresh()
+                },
             )
         }
     LaunchedEffect(staleRefreshMessage) {
@@ -675,8 +696,10 @@ fun PostListScreen(
         // A jump names its destination before the rows arrive, which is the one moment the reader is
         // watching the bar for confirmation that the tap landed.
         visiblePage = state.startPage
-        snapshotFlow { listState.firstVisibleItemIndex to posts.itemCount }
-            .collect { (index, count) ->
+        snapshotFlow { packInts(listState.firstVisibleItemIndex, posts.itemCount) }
+            .collect { packed ->
+                val index = unpackInt1(packed)
+                val count = unpackInt2(packed)
                 if (index >= count) return@collect
                 // Rows from before the jump are still on screen while the replacement loads. The
                 // window can never begin before the page it was sent to, so anything earlier than
@@ -734,7 +757,7 @@ fun PostListScreen(
         }
     }
 
-    val feedBackdrop = rememberLiquidGlassBackdrop(LocalPlazaLayers.current.page)
+    val feedBackdrop = LocalFeedBackdrop.current ?: rememberLiquidGlassBackdrop()
     val floatingBottomBarHeight = LocalFloatingBottomBarHeight.current
     // Track the retracting/reappearing floating navigation bar with the same spatial spec so
     // scroll-collapsing the controls never drops them ahead of the bar itself.
@@ -959,6 +982,7 @@ fun PostListScreen(
                     onSignInClick = onSignInClick,
                     onRecoverInBrowser = onRecoverInBrowser,
                     onBrowseElsewhere = { onBoardClick(null) },
+                    onManualRefresh = onManualRefresh,
                     navigationBarScrollConnection = navigationBarScrollConnection,
                     topBarScrollBehavior = topBarScrollBehavior,
                     attachTopBarScrollBehavior = !restoredAndroidControls,
@@ -967,6 +991,18 @@ fun PostListScreen(
                 )
             }
 
+            val rewards = if (LocalSelectedPostId.current == null) commentRewardsState() else null
+            if (rewards?.showFloatingPill == true) {
+                val liftForControls = if (showPageBar || !restoredFiveItemBar) 64.dp else 0.dp
+                CompositionLocalProvider(LocalLiquidGlassBackdrop provides feedBackdrop) {
+                    CommentRewardsPill(
+                        current = rewards,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = Spacing.lg, end = Spacing.lg, bottom = activeBarInset + Spacing.lg + liftForControls),
+                    )
+                }
+            }
             if (showPageBar) {
                 CompositionLocalProvider(LocalLiquidGlassBackdrop provides feedBackdrop) {
                     FeedPageBar(
@@ -1074,6 +1110,7 @@ private fun BoardFeed(
     onSignInClick: () -> Unit,
     onRecoverInBrowser: (String) -> Unit,
     onBrowseElsewhere: () -> Unit,
+    onManualRefresh: () -> Unit,
     navigationBarScrollConnection: NavigationBarScrollConnection,
     topBarScrollBehavior: TopAppBarScrollBehavior,
     attachTopBarScrollBehavior: Boolean,
@@ -1193,7 +1230,10 @@ private fun BoardFeed(
             val error = refreshState.error.toSiteError()
             SiteErrorState(
                 error = error,
-                onRetry = posts::refresh,
+                onRetry = {
+                    onManualRefresh()
+                    posts.refresh()
+                },
                 // Both recoveries open a browser, but not the same page: a challenge is
                 // cleared on the list URL, a locked board on the sign-in page.
                 //
@@ -1236,6 +1276,7 @@ private fun BoardFeed(
                 isRefreshing = refreshState is LoadState.Loading,
                 onRefresh = {
                     pressHaptics.refreshTriggered()
+                    onManualRefresh()
                     posts.refresh()
                 },
                 state = pullToRefreshState,
@@ -1519,6 +1560,25 @@ private fun HomeHeader(
         scrollBehavior = scrollBehavior,
         modifier = Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets),
     ) {
+        val holidayDate = LocalHolidayDate.current
+        val holidayPeriod = remember(holidayDate) { holidayOn(holidayDate) }
+        val holidayActions = LocalHolidayActions.current
+        if (holidayPeriod != null && !holidayActions.einkMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                HolidayHeaderPill(
+                    holiday = holidayPeriod.holiday,
+                    compact = true,
+                    onClick = { holidayActions.onToggleHolidayTheme(!holidayActions.holidayThemeEnabled) },
+                    onLongClickEasterEgg = {
+                        holidayActions.onHolidayPaused(holidayPeriod.occurrence !in holidayActions.skippedHolidays)
+                    },
+                    ambientActive = false,
+                )
+            }
+        }
         if (showSearchAndAccount) {
             // One shared Layout for both arrangements so crossing the wide breakpoint during an iPad
             // split-pane squeeze repositions SiteSwitcher and SortButton without tearing down and
@@ -1738,7 +1798,7 @@ private fun SortButton(
                     modifier = Modifier.size(HeaderIconSize),
                 )
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            PlazaDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 FeedSortOrder.forEach { order ->
                     SortMenuItem(order, sort) {
                         onSortChange(it)
@@ -1946,6 +2006,8 @@ private val Site.domain: String
  * (the screen, the pager, each board's feed), none of which has anything to do with the answer.
  */
 internal val LocalSelectedPostId = compositionLocalOf<Long?> { null }
+
+internal val LocalFeedBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 /**
  * One topic, as a card on the page (Lean 2a).

@@ -78,6 +78,14 @@ class ChangelogVersionsTest(unittest.TestCase):
         # … and a bare version heading still counts, with the date left empty.
         self.assertEqual("", versions[2]["publishedOn"])
 
+    def test_beta_version_headings_keep_their_suffix(self):
+        versions = bum.changelog_versions("## 1.4.4-beta - 2026-12-31\n\n- 测试版说明。\n", REPOSITORY)
+
+        self.assertEqual(["1.4.4-beta"], [v["versionName"] for v in versions])
+        self.assertEqual("v1.4.4-beta", versions[0]["tag"])
+        self.assertEqual("2026-12-31", versions[0]["publishedOn"])
+        self.assertFalse(versions[0]["preRelease"])
+
     def test_release_urls_point_at_this_repository(self):
         for version in bum.changelog_versions(CHANGELOG, REPOSITORY):
             self.assertEqual(

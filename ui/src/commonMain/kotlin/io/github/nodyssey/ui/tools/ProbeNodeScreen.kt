@@ -109,6 +109,7 @@ import io.github.nodyssey.ui.resources.probe_title
 import io.github.nodyssey.ui.resources.probe_updated_at
 import io.github.nodyssey.ui.resources.probe_uptime
 import io.github.plaza.core.TimeFormat
+import io.github.plaza.core.net.UserAgent
 import io.github.plaza.designsys.component.AdaptivePullToRefreshBox
 import io.github.plaza.designsys.component.AdaptiveTopBar
 import io.github.plaza.designsys.component.BadgeChip
@@ -140,20 +141,41 @@ internal fun ProbeNodeRoute(
     viewModel: ProbeViewModel,
     panelId: String,
     nodeId: String,
+    userAgent: UserAgent,
+    challengeEnabled: Boolean,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    ProbeForegroundRefresh(viewModel, panelId, nodeId)
-
-    ProbeNodeScreen(
-        state = state,
-        panelId = panelId,
-        nodeId = nodeId,
-        historyRevision = state.historyRevision,
-        onBack = onBack,
-        onRefresh = { viewModel.refreshNow(panelId, nodeId) },
-        onLoadHistory = viewModel::loadHistory,
-    )
+    var turnstile by remember { mutableStateOf<ProbeTurnstileRequest?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        ProbeForegroundRefresh(viewModel, panelId, nodeId)
+        ProbeNodeScreen(
+            state = state,
+            panelId = panelId,
+            nodeId = nodeId,
+            historyRevision = state.historyRevision,
+            onBack = onBack,
+            onRefresh = { viewModel.refreshNow(panelId, nodeId) },
+            onLoadHistory = viewModel::loadHistory,
+            onOpenTurnstile = if (challengeEnabled) {
+                { address, kind, retry -> turnstile = ProbeTurnstileRequest(address, kind, retry) }
+            } else {
+                null
+            },
+        )
+        turnstile?.let { request ->
+            ProbeTurnstileDialog(
+                request = request,
+                viewModel = viewModel,
+                userAgent = userAgent,
+                onVerified = {
+                    turnstile = null
+                    request.retryAfterVerification()
+                },
+                onDismiss = { turnstile = null },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,6 +188,7 @@ internal fun ProbeNodeScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onLoadHistory: suspend (ProbePanel, ProbeNode, ProbeHistoryKey, Int, Boolean) -> Unit,
+    onOpenTurnstile: ((String, ProbeKind, () -> Unit) -> Unit)? = null,
     initialChartMetric: ProbeChartMetric = ProbeChartMetric.CPU,
 ) {
     val panel = state.panels?.firstOrNull { it.id == panelId }
@@ -352,6 +375,7 @@ internal fun ProbeNodeScreen(
                                 latencyCompareAll = false
                             },
                             onLoad = onLoadHistory,
+                            onOpenTurnstile = onOpenTurnstile?.takeIf { panel.kind == ProbeKind.CFSM },
                         )
                     }
                 }

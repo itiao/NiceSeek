@@ -322,8 +322,8 @@ class ProbeRepositoryTest {
     @Test
     fun `CFSM widget token is exchanged for verified proof used on server and history requests`() = runTest {
         val transport = RecordingTransport(
-            httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"public-site-key","turnstile_verified":null}"""),
-            httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"public-site-key","turnstile_verified":"opaque-verified-proof","verified":true}"""),
+            httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"cfsm-public-site-key-v1","turnstile_verified":null}"""),
+            httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"cfsm-public-site-key-v1","turnstile_verified":"opaque-verified-proof","verified":true}"""),
             httpResponse(Fixtures.load("probe/cfsm-servers.json")),
             httpResponse(Fixtures.load("probe/cfsm-history.json")),
         )
@@ -332,7 +332,7 @@ class ProbeRepositoryTest {
 
         val challenge = repo.loadTurnstileChallenge("cf.example", ProbeKind.CFSM)
         assertEquals("https://cf.example", challenge.origin)
-        assertEquals("public-site-key", challenge.siteKey)
+        assertEquals("cfsm-public-site-key-v1", challenge.siteKey)
         assertNull(transport.requests[0].headers["X-Turnstile-Token"])
         assertNull(transport.requests[0].headers["X-Turnstile-Verified"])
 
@@ -348,6 +348,54 @@ class ProbeRepositoryTest {
         assertNull(transport.requests[1].headers["X-Turnstile-Verified"])
         assertEquals("opaque-verified-proof", transport.requests[2].headers["X-Turnstile-Verified"])
         assertEquals("opaque-verified-proof", transport.requests[3].headers["X-Turnstile-Verified"])
+    }
+
+    @Test
+    fun `CFSM rejects malformed Turnstile sitekeys before rendering the widget`() = runTest {
+        for (siteKey in listOf("short", "bad sitekey value", "key\nwith-break")) {
+            val transport = RecordingTransport(
+                httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"$siteKey"}"""),
+            )
+            val repo = Fixture(this, transport).repository()
+            assertEquals(
+                ProbeError.UNSUPPORTED,
+                assertFailsWith<ProbeException> { repo.loadTurnstileChallenge("cf.example", ProbeKind.CFSM) }.error,
+            )
+        }
+    }
+
+    @Test
+    fun `CFSM rejects malformed or oversized widget tokens without sending them`() = runTest {
+        for (token in listOf("", " leading-space", "bad\r\nheader", "x".repeat(2_049))) {
+            val transport = RecordingTransport(httpResponse("{}"))
+            val repo = Fixture(this, transport).repository()
+            assertEquals(
+                ProbeError.CREDENTIALS,
+                assertFailsWith<ProbeException> {
+                    repo.submitTurnstileToken("cf.example", ProbeKind.CFSM, token)
+                }.error,
+            )
+            assertTrue(transport.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun `CFSM does not cache malformed verification proofs`() = runTest {
+        val transport = RecordingTransport(
+            httpResponse("""{"turnstile_enabled":true,"turnstile_site_key":"cfsm-public-site-key-v1","turnstile_verified":"proof with spaces"}"""),
+            httpResponse(Fixtures.load("probe/cfsm-servers.json")),
+        )
+        val repo = Fixture(this, transport).repository()
+        assertEquals(
+            ProbeError.TURNSTILE_REQUIRED,
+            assertFailsWith<ProbeException> {
+                repo.submitTurnstileToken("cf.example", ProbeKind.CFSM, "real-widget-response-token")
+            }.error,
+        )
+        repo.save(null, "CF", "cf.example", ProbeKind.CFSM)
+        val serversRequest = transport.requests.last()
+        assertEquals("https://cf.example/api/servers", serversRequest.url)
+        assertNull(serversRequest.headers["X-Turnstile-Verified"])
     }
 
     @Test

@@ -333,7 +333,8 @@ internal fun BottomNavigationTabs(
         }
     }
 
-    if (layers.backdropGlass && backdrop != null && isRuntimeShaderSupported()) {
+    // Keep the same gesture handler and selected lens while navigation pauses capture.
+    if (layers.backdropGlass && isRuntimeShaderSupported()) {
         LiquidGlassBottomTabs(
             selectedIndex = selectedIndex,
             tabsCount = tabsCount,

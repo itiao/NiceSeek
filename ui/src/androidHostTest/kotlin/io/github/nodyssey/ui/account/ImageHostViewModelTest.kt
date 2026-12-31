@@ -9,6 +9,7 @@ import io.github.nodyssey.data.imagehost.ConfigProblem
 import io.github.nodyssey.data.imagehost.CustomHostFields
 import io.github.nodyssey.data.imagehost.HostedImage
 import io.github.nodyssey.data.imagehost.ImageHostConfig
+import io.github.nodyssey.data.imagehost.ImageHostEncryptionException
 import io.github.nodyssey.data.imagehost.ImageHostError
 import io.github.nodyssey.data.imagehost.ImageHostException
 import io.github.nodyssey.data.imagehost.ImageHostProvider
@@ -20,6 +21,7 @@ import io.github.nodyssey.ui.resources.imagehost_connected_notice
 import io.github.nodyssey.ui.resources.imagehost_error_account_changed
 import io.github.nodyssey.ui.resources.imagehost_error_account_mismatch
 import io.github.nodyssey.ui.resources.imagehost_key_not_stored
+import io.github.nodyssey.ui.resources.imagehost_storage_error
 import io.github.plaza.core.net.SessionCookieStore
 import io.github.plaza.core.net.SessionCookies
 import io.github.plaza.core.net.SiteError
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -46,6 +49,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 private const val KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 private const val OTHER_KEY = "1|lskytokenthatisnothexadecimal"
@@ -136,9 +140,44 @@ class ImageHostViewModelTest {
         assertEquals("0123……cdef", viewModel.uiState.value.credentialMask)
     }
 
-    /** Editing the address of a connected host must not mean re-pasting a token to keep it. */
     @Test
-    fun `an empty credential field on save keeps the stored one`() = runTest(dispatcher) {
+    fun `changing origin cannot send the saved key to another server`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.LSKY_PRO, "https://old.example.com", OTHER_KEY))
+        repository.select(ImageHostProvider.LSKY_PRO)
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val calls = repository.imagesCalls
+        for (url in listOf("https://new.example.com", "http://old.example.com", "https://old.example.com:8443")) {
+            viewModel.updateSiteUrl(url)
+            viewModel.save()
+            advanceUntilIdle()
+            assertEquals(ConfigProblem.MISSING_TOKEN, viewModel.uiState.value.problem)
+        }
+        assertTrue(repository.saved.isEmpty())
+        assertEquals(calls, repository.imagesCalls)
+    }
+
+    @Test
+    fun `custom credentials are cleared when switching servers`() = runTest(dispatcher) {
+        val fields = CustomHostFields(headerValue = "secret", formFields = "token=old")
+        repository.store(ImageHostConfig(ImageHostProvider.CUSTOM, "https://old.example.com", custom = fields))
+        repository.select(ImageHostProvider.CUSTOM)
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        viewModel.updateSiteUrl("https://old.example.com/path")
+        assertEquals(fields, viewModel.uiState.value.custom)
+        viewModel.updateSiteUrl("https://new.example.com/upload")
+        assertEquals("", viewModel.uiState.value.custom.headerValue)
+        viewModel.updateCustom { it.copy(headerValue = "new secret") }
+        viewModel.updateSiteUrl("https://third.example.com/upload")
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals("", repository.saved.single().custom.headerValue)
+        assertEquals("", repository.saved.single().custom.formFields)
+    }
+
+    @Test
+    fun `a same origin path change keeps the saved key`() = runTest(dispatcher) {
         repository.store(
             ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://old.example.com", token = OTHER_KEY),
         )
@@ -146,12 +185,12 @@ class ImageHostViewModelTest {
         val viewModel = ImageHostViewModel(repository)
         advanceUntilIdle()
 
-        viewModel.updateSiteUrl("https://new.example.com")
+        viewModel.updateSiteUrl("https://OLD.example.com:443/api")
         viewModel.save()
         advanceUntilIdle()
 
         assertEquals(OTHER_KEY, repository.saved.last().token)
-        assertEquals("https://new.example.com", repository.saved.last().siteUrl)
+        assertEquals("https://OLD.example.com:443/api", repository.saved.last().siteUrl)
     }
 
     /**
@@ -259,7 +298,7 @@ class ImageHostViewModelTest {
             assertFalse(state.connected)
             assertEquals("", state.siteUrlInput)
             assertEquals(CustomHostFields(), state.custom)
-            assertFalse(repository.config(ImageHostProvider.CUSTOM).first().isConfigured)
+            assertEquals(ImageHostProvider.CUSTOM, repository.disconnected)
         }
 
     /**
@@ -285,54 +324,361 @@ class ImageHostViewModelTest {
     }
 
     @Test
-    fun `an aborted site-url edit when the key store refuses is reported rather than announced as saved`() =
+    fun `failed replacement preserves the connected credential and allows retry`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        repository.keyStoreRefuses = true
+        val replacement = KEY.reversed()
+        viewModel.updateToken(replacement)
+        viewModel.save()
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertTrue(state.connected)
+        assertEquals("0123……cdef", state.credentialMask)
+        assertEquals(replacement, state.tokenInput)
+        assertEquals(AccountMessage.Info(Res.string.imagehost_key_not_stored), state.message)
+        repository.keyStoreRefuses = false
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals(replacement, repository.saved.last().token)
+        assertEquals("", viewModel.uiState.value.tokenInput)
+    }
+
+    @Test
+    fun `a suspended save preserves new edits and prevents overlapping gallery mutations`() = runTest(dispatcher) {
+        repository.select(ImageHostProvider.LSKY_PRO)
+        repository.store(ImageHostConfig(ImageHostProvider.LSKY_PRO, "https://old.example.com", KEY))
+        repository.images = listOf(item("old"))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.saveGate = gate
+        viewModel.updateSiteUrl("https://new.example.com")
+        viewModel.updateToken(OTHER_KEY)
+        viewModel.save()
+        runCurrent()
+        viewModel.updateSiteUrl("https://next.example.com")
+        viewModel.updateToken(KEY)
+        viewModel.save()
+        viewModel.requestDelete(item("old"))
+        viewModel.confirmDelete()
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        runCurrent()
+        assertTrue(repository.deleted.isEmpty())
+        assertTrue(viewModel.uiState.value.connected)
+        repository.failure = ImageHostException(ImageHostError.Network)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(OTHER_KEY, repository.saved.single().token)
+        val state = viewModel.uiState.value
+        assertEquals(KEY, state.tokenInput)
+        assertEquals("https://next.example.com", state.siteUrlInput)
+        assertTrue(state.images.isEmpty())
+        assertFalse(state.isSaving)
+    }
+
+    @Test
+    fun `a late save from a previous host does not overwrite the newly selected host or its token`() =
         runTest(dispatcher) {
             repository.store(
-                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://old.example.com", token = OTHER_KEY),
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
             )
-            repository.select(ImageHostProvider.LSKY_PRO)
             val viewModel = ImageHostViewModel(repository)
             advanceUntilIdle()
 
-            repository.keyStoreRefuses = true
-            viewModel.updateSiteUrl("https://new.example.com")
+            val saveGate = CompletableDeferred<Unit>()
+            repository.saveGate = saveGate
+
+            viewModel.updateToken(KEY)
             viewModel.save()
+            runCurrent()
+
+            // Switch hosts while the first save is still suspended.
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            advanceUntilIdle()
+            assertEquals(ImageHostProvider.LSKY_PRO, viewModel.uiState.value.provider)
+
+            // Now let the stale NodeImage save complete.
+            repository.saveGate = null
+            saveGate.complete(Unit)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
-            assertTrue("existing working host must remain connected", state.connected)
+            assertEquals(ImageHostProvider.LSKY_PRO, state.provider)
+            assertEquals("https://img.example.com", state.siteUrlInput)
             assertEquals("1|ls……imal", state.credentialMask)
-            assertEquals(
-                "https://old.example.com",
-                repository.config(ImageHostProvider.LSKY_PRO).first().siteUrl,
-            )
-            assertEquals(AccountMessage.Info(Res.string.imagehost_key_not_stored), state.message)
+            assertTrue(state.connected)
+            assertNull(state.message)
+
+            // Saving an address edit on Lsky Pro with a blank token must still use Lsky Pro's stored token.
+            viewModel.updateSiteUrl("https://img.example.com/new")
+            viewModel.save()
+            advanceUntilIdle()
+            assertEquals(ImageHostProvider.LSKY_PRO, repository.saved.last().provider)
+            assertEquals(OTHER_KEY, repository.saved.last().token)
         }
 
     @Test
-    fun `an aborted custom host edit when the key store refuses is reported rather than announced as saved`() =
+    fun `a late disconnect from a previous host does not clear the newly selected host`() =
         runTest(dispatcher) {
             repository.store(
                 ImageHostConfig(
                     provider = ImageHostProvider.CUSTOM,
-                    siteUrl = "https://old.example.com/upload",
+                    siteUrl = "https://custom.example.com/upload",
                     custom = CustomHostFields(fileField = "file", headerValue = "secret", urlPath = "data.url"),
                 ),
             )
+            repository.store(
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
+            )
+            repository.imagesByProvider[ImageHostProvider.LSKY_PRO] = listOf(item("lsky-1"))
             repository.select(ImageHostProvider.CUSTOM)
             val viewModel = ImageHostViewModel(repository)
             advanceUntilIdle()
 
-            repository.keyStoreRefuses = true
-            viewModel.updateCustom { it.copy(urlPath = "data.link") }
-            viewModel.save()
+            val disconnectGate = CompletableDeferred<Unit>()
+            repository.disconnectGate = disconnectGate
+
+            viewModel.requestDisconnect()
+            viewModel.confirmDisconnect()
+            runCurrent()
+
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            advanceUntilIdle()
+            assertEquals(ImageHostProvider.LSKY_PRO, viewModel.uiState.value.provider)
+
+            repository.disconnectGate = null
+            disconnectGate.complete(Unit)
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
+            assertEquals(ImageHostProvider.LSKY_PRO, state.provider)
             assertTrue(state.connected)
-            assertEquals("data.url", repository.config(ImageHostProvider.CUSTOM).first().custom.urlPath)
-            assertEquals(AccountMessage.Info(Res.string.imagehost_key_not_stored), state.message)
+            assertEquals("https://img.example.com", state.siteUrlInput)
+            assertEquals("1|ls……imal", state.credentialMask)
+            assertEquals(listOf("lsky-1"), state.images.map { it.id })
+            assertNull(state.imagesError)
+            assertNull(state.message)
+
+            // Confirm storedToken for Lsky Pro was not cleared by the stale disconnect.
+            viewModel.updateSiteUrl("https://img.example.com/path")
+            viewModel.save()
+            advanceUntilIdle()
+            assertEquals(OTHER_KEY, repository.saved.last().token)
         }
+
+    @Test
+    fun `a late refresh from a previous host does not overwrite the newly selected host gallery`() =
+        runTest(dispatcher) {
+            repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+            repository.store(
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
+            )
+            repository.imagesByProvider[ImageHostProvider.NODE_IMAGE] = listOf(item("node-1"))
+            repository.imagesByProvider[ImageHostProvider.LSKY_PRO] = listOf(item("lsky-1"))
+
+            val firstRefreshGate = CompletableDeferred<Unit>()
+            repository.imagesGates[ImageHostProvider.NODE_IMAGE] = firstRefreshGate
+
+            val viewModel = ImageHostViewModel(repository)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isLoadingImages)
+
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            advanceUntilIdle()
+            assertEquals(listOf("lsky-1"), viewModel.uiState.value.images.map { it.id })
+
+            firstRefreshGate.complete(Unit)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(ImageHostProvider.LSKY_PRO, state.provider)
+            assertEquals(listOf("lsky-1"), state.images.map { it.id })
+            assertFalse(state.isLoadingImages)
+            assertNull(state.imagesError)
+        }
+
+    @Test
+    fun `failed settings writes retain the connection and allow retry`() = runTest(dispatcher) {
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        repository.writeFailure = IOException("disk full")
+        viewModel.updateToken(KEY)
+        viewModel.save()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertEquals(KEY, viewModel.uiState.value.tokenInput)
+        assertEquals(AccountMessage.Info(Res.string.imagehost_storage_error), viewModel.uiState.value.message)
+
+        repository.writeFailure = null
+        viewModel.save()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.connected)
+        repository.writeFailure = IOException("disk full")
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaving)
+        assertTrue(viewModel.uiState.value.connected)
+        viewModel.selectProvider(ImageHostProvider.SMMS)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(ImageHostProvider.NODE_IMAGE, viewModel.uiState.value.provider)
+        repository.writeFailure = null
+        viewModel.selectProvider(ImageHostProvider.SMMS)
+        advanceUntilIdle()
+        assertEquals(ImageHostProvider.SMMS, viewModel.uiState.value.provider)
+    }
+
+    @Test
+    fun `refresh and settings writes cannot race a pending deletion`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        repository.images = listOf(item("delete"), item("keep"))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteGate = gate
+        viewModel.requestDelete(item("delete"))
+        viewModel.confirmDelete()
+        runCurrent()
+        viewModel.save()
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        runCurrent()
+        assertTrue(repository.saved.isEmpty())
+        assertNull(repository.disconnected)
+        val refreshGate = CompletableDeferred<Unit>()
+        repository.imagesGates[ImageHostProvider.NODE_IMAGE] = refreshGate
+        viewModel.refresh()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        refreshGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(item("keep")), viewModel.uiState.value.images)
+        assertFalse(viewModel.uiState.value.isLoadingImages)
+    }
+
+    @Test
+    fun `a late delete from a previous host does not mutate or announce on the newly selected host`() =
+        runTest(dispatcher) {
+            repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+            repository.store(
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
+            )
+            repository.imagesByProvider[ImageHostProvider.NODE_IMAGE] = listOf(item("shared"), item("node-only"))
+            repository.imagesByProvider[ImageHostProvider.LSKY_PRO] = listOf(item("shared"))
+
+            val viewModel = ImageHostViewModel(repository)
+            advanceUntilIdle()
+
+            val deleteGate = CompletableDeferred<Unit>()
+            repository.deleteGate = deleteGate
+
+            viewModel.requestDelete(item("shared"))
+            viewModel.confirmDelete()
+            runCurrent()
+
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            advanceUntilIdle()
+            assertEquals(listOf("shared"), viewModel.uiState.value.images.map { it.id })
+
+            repository.deleteGate = null
+            deleteGate.complete(Unit)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(ImageHostProvider.LSKY_PRO, state.provider)
+            assertEquals(listOf("shared"), state.images.map { it.id })
+            assertNull(state.message)
+        }
+
+    @Test
+    fun `rapid provider switches only apply the final selection when config loads out of order`() =
+        runTest(dispatcher) {
+            repository.store(
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
+            )
+            repository.store(ImageHostConfig(ImageHostProvider.IMGBB, token = "imgbbsecretkey"))
+            val viewModel = ImageHostViewModel(repository)
+            advanceUntilIdle()
+
+            val lskyConfigGate = CompletableDeferred<Unit>()
+            repository.configGates[ImageHostProvider.LSKY_PRO] = lskyConfigGate
+
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            runCurrent()
+            viewModel.selectProvider(ImageHostProvider.IMGBB)
+            advanceUntilIdle()
+
+            lskyConfigGate.complete(Unit)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(ImageHostProvider.IMGBB, state.provider)
+            assertEquals("imgb……tkey", state.credentialMask)
+            assertEquals(ImageHostError.Unsupported, state.imagesError)
+        }
+
+    @Test
+    fun `switching back to the original host while the target host config is still loading stays on the original host`() =
+        runTest(dispatcher) {
+            repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+            repository.store(
+                ImageHostConfig(ImageHostProvider.LSKY_PRO, siteUrl = "https://img.example.com", token = OTHER_KEY),
+            )
+            val viewModel = ImageHostViewModel(repository)
+            advanceUntilIdle()
+            assertEquals(ImageHostProvider.NODE_IMAGE, viewModel.uiState.value.provider)
+
+            val lskyConfigGate = CompletableDeferred<Unit>()
+            repository.configGates[ImageHostProvider.LSKY_PRO] = lskyConfigGate
+
+            // A -> B: repository.select(B) finishes quickly while load(B) is still suspended on config(B).
+            viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+            runCurrent()
+            assertEquals(ImageHostProvider.NODE_IMAGE, viewModel.uiState.value.provider)
+
+            // B -> A before config(B) resolves: must still re-select A instead of ignoring it as a no-op.
+            viewModel.selectProvider(ImageHostProvider.NODE_IMAGE)
+            advanceUntilIdle()
+
+            lskyConfigGate.complete(Unit)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(ImageHostProvider.NODE_IMAGE, state.provider)
+            assertEquals("0123……cdef", state.credentialMask)
+            assertEquals("", state.siteUrlInput)
+        }
+
+    @Test
+    fun `actions during config loading cannot cancel the switch or mutate the old host`() = runTest(dispatcher) {
+        repository.store(ImageHostConfig(ImageHostProvider.NODE_IMAGE, token = KEY))
+        val viewModel = ImageHostViewModel(repository)
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        repository.configGates[ImageHostProvider.LSKY_PRO] = gate
+        viewModel.selectProvider(ImageHostProvider.LSKY_PRO)
+        runCurrent()
+        viewModel.updateToken(OTHER_KEY)
+        viewModel.save()
+        viewModel.requestDelete(item("abc"))
+        viewModel.confirmDelete()
+        viewModel.requestDisconnect()
+        viewModel.confirmDisconnect()
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(repository.saved.isEmpty())
+        assertTrue(repository.deleted.isEmpty())
+        assertEquals(ImageHostProvider.LSKY_PRO, viewModel.uiState.value.provider)
+        viewModel.selectProvider(ImageHostProvider.NODE_IMAGE)
+        advanceUntilIdle()
+        assertEquals("0123……cdef", viewModel.uiState.value.credentialMask)
+    }
 
     @Test
     fun `iOS security check external recovery opens NodeImage site and expands manual key entry`() =
@@ -562,6 +908,7 @@ private class FakeImageHostRepository : ImageHostRepository {
     private val chosen = MutableStateFlow(ImageHostProvider.NODE_IMAGE)
 
     var images: List<HostedImage> = emptyList()
+    val imagesByProvider = mutableMapOf<ImageHostProvider, List<HostedImage>>()
     var failure: ImageHostException? = null
     var autoConnectSupported = false
     var autoConnectKey: String = KEY
@@ -570,8 +917,17 @@ private class FakeImageHostRepository : ImageHostRepository {
     var lastExpectedUid: Long? = null
     var onBeforeAutoConnectCheck: (suspend () -> Unit)? = null
 
+    /** Optional suspension points for exercising interleaved provider switches. */
+    var saveGate: CompletableDeferred<Unit>? = null
+    var disconnectGate: CompletableDeferred<Unit>? = null
+    var disconnected: ImageHostProvider? = null
+    var deleteGate: CompletableDeferred<Unit>? = null
+    val imagesGates = mutableMapOf<ImageHostProvider, CompletableDeferred<Unit>>()
+    val configGates = mutableMapOf<ImageHostProvider, CompletableDeferred<Unit>>()
+
     /** A device whose Keystore turns every write down. See [save]. */
     var keyStoreRefuses = false
+    var writeFailure: IOException? = null
     val deleted = mutableListOf<String>()
     val saved = mutableListOf<ImageHostConfig>()
     var imagesCalls = 0
@@ -599,31 +955,30 @@ private class FakeImageHostRepository : ImageHostRepository {
 
     override val selected: Flow<ImageHostProvider> = chosen
 
-    override fun config(provider: ImageHostProvider): Flow<ImageHostConfig> =
-        configs.map { it[provider] ?: ImageHostConfig(provider) }
+    override fun config(provider: ImageHostProvider): Flow<ImageHostConfig> = flow {
+        configGates[provider]?.await()
+        configs.map { it[provider] ?: ImageHostConfig(provider) }.collect { emit(it) }
+    }
 
     override val current: Flow<ImageHostConfig> = chosen.flatMapLatest { config(it) }
 
     override suspend fun select(provider: ImageHostProvider) {
+        writeFailure?.let { throw it }
         chosen.value = provider
     }
 
     override suspend fun save(config: ImageHostConfig) {
+        writeFailure?.let { throw it }
+        saveGate?.await()
         saved += config
-        // Mirrors `DataStoreImageHostSettings.save`: when the key store refuses to encrypt a
-        // non-blank secret, the write is aborted so an empty store stays empty while an already
-        // stored working credential survives untouched.
-        if (keyStoreRefuses && config.secret.isNotBlank()) return
+        if (keyStoreRefuses) throw ImageHostEncryptionException()
         store(config)
     }
 
-    /**
-     * What `DataStoreImageHostSettings.disconnect` does, host for host.
-     *
-     * Modelled rather than simplified to a blanket reset: the difference between the two — a custom
-     * host keeping an address that still counts as configured — is the bug this fake used to hide.
-     */
     override suspend fun disconnect(provider: ImageHostProvider) {
+        writeFailure?.let { throw it }
+        disconnectGate?.await()
+        disconnected = provider
         val existing = configs.value[provider] ?: ImageHostConfig(provider)
         store(
             if (provider == ImageHostProvider.CUSTOM) {
@@ -639,14 +994,16 @@ private class FakeImageHostRepository : ImageHostRepository {
         onProgress: (Float) -> Unit,
     ): HostedImage = throw UnsupportedOperationException("not used by this screen")
 
-    override suspend fun images(): List<HostedImage> {
+    override suspend fun images(expected: ImageHostConfig?): List<HostedImage> {
         imagesCalls++
-        if (!current.first().provider.browsable) throw ImageHostException(ImageHostError.Unsupported)
+        val provider = expected?.provider ?: chosen.value
+        imagesGates[provider]?.await()
         failure?.let { throw it }
-        return images
+        return imagesByProvider[provider] ?: images
     }
 
-    override suspend fun delete(image: HostedImage) {
+    override suspend fun delete(expected: ImageHostConfig, image: HostedImage) {
+        deleteGate?.await()
         failure?.let { throw it }
         deleted += image.id
     }

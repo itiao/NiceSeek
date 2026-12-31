@@ -38,7 +38,9 @@ SCHEMA = 1
 
 # `## 1.2.8 - 2026-08-16`, and the `## Unreleased` section this deliberately does not match: a version
 # that has not been tagged has no release to point the log at.
-VERSION_HEADING = re.compile(r"^##\s+(?P<version>\d+(?:\.\d+)*)\s*(?:[-–—]\s*(?P<date>\S+))?\s*$")
+# NiceSeek's stable-channel beta builds carry a `-beta` suffix; keep it as part of the version so the
+# entry's tag and download links point at the beta release.
+VERSION_HEADING = re.compile(r"^##\s+(?P<version>\d+(?:\.\d+)*(?:-beta(?:\.\d+)?)?)\s*(?:[-–—]\s*(?P<date>\S+))?\s*$")
 
 
 def sha256_of(path: pathlib.Path) -> str:

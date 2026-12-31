@@ -277,7 +277,7 @@ class PostComposerViewModel(
         val title = share.title?.trim().orEmpty()
         if (title.isNotEmpty() && titleState.text.isBlank()) {
             titleState.editFromViewModel {
-                replace(0, length, title.take(MAX_TITLE_LENGTH))
+                replace(0, length, title.takeCodePoints(MAX_TITLE_LENGTH))
                 placeCursorAtEnd()
             }
         }
@@ -311,6 +311,9 @@ class PostComposerViewModel(
     fun publish(onPublished: (Long?) -> Unit) {
         val state = _uiState.value
         if (!state.canPublish || publishJob?.isActive == true) return
+        // The mirrored state can trail the field by a frame; never send an over-limit main-post
+        // title even when publish is called before that mirror has caught up. Replies have no title.
+        if (state.isThreadLevelEdit && unicodeCodePointCount(titleState.text) > MAX_TITLE_LENGTH) return
         publishJob = viewModelScope.launch {
             _uiState.update { it.copy(isPublishing = true, publishError = null, publishErrorDetail = null) }
             runCatchingExceptCancellation {
@@ -506,7 +509,7 @@ class PostComposerViewModel(
     }
 
     companion object {
-        const val MAX_TITLE_LENGTH = 60
+        const val MAX_TITLE_LENGTH = 200
         private const val AUTOSAVE_DELAY_MILLIS = 750L
 
         fun factory(
@@ -602,6 +605,7 @@ data class PostComposerUiState(
             if (isLoadingEdit) return false
             if (body.isBlank()) return false
             if (isThreadLevelEdit && title.isBlank()) return false
+            if (isThreadLevelEdit && unicodeCodePointCount(title) > PostComposerViewModel.MAX_TITLE_LENGTH) return false
             // A board is chosen once, when the thread is created; an edit cannot move it.
             if (!isEditing && boardSlug == null) return false
             return attachments.none {
@@ -620,3 +624,36 @@ private fun PostComposerUiState.toDraft() = PostDraft(
 )
 
 private fun PostDraft.hasContent(): Boolean = title.isNotBlank() || body.isNotBlank()
+
+/** Counts Unicode code points rather than UTF-16 code units; lone surrogates count as one value. */
+internal fun unicodeCodePointCount(text: CharSequence): Int {
+    var count = 0
+    var index = 0
+    while (index < text.length) {
+        val first = text[index]
+        index += if (first in '\uD800'..'\uDBFF' && index + 1 < text.length && text[index + 1] in '\uDC00'..'\uDFFF') {
+            2
+        } else {
+            1
+        }
+        count++
+    }
+    return count
+}
+
+/** Takes at most [maximum] Unicode code points without cutting a supplementary character in half. */
+internal fun String.takeCodePoints(maximum: Int): String {
+    if (maximum <= 0) return ""
+    var count = 0
+    var index = 0
+    while (index < length && count < maximum) {
+        val first = this[index]
+        index += if (first in '\uD800'..'\uDBFF' && index + 1 < length && this[index + 1] in '\uDC00'..'\uDFFF') {
+            2
+        } else {
+            1
+        }
+        count++
+    }
+    return substring(0, index)
+}

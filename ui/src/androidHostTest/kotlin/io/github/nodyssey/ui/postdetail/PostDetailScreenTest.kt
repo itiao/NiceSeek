@@ -14,9 +14,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -25,13 +31,17 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import io.github.nodyssey.ThreadPreview
+import io.github.nodyssey.data.settings.NestedReplyMode
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.model.PostReactions
 import io.github.nodyssey.model.ReactionAction
@@ -92,9 +102,13 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         onCollect: () -> Unit = {},
         onLoadMore: () -> Unit = {},
         onLoadPrevious: () -> Unit = {},
+        onSelectNestedReplyMode: ((NestedReplyMode) -> Unit)? = null,
+        onToggleTreeBranchCollapsed: (Int) -> Unit = {},
         onJumpToFloor: (String) -> Unit = {},
         onQuote: (FloorReference) -> Unit = {},
         onReply: (FloorReference?) -> Unit = {},
+        onOpenBrowser: (String) -> Unit = {},
+        onLinkClick: (String) -> Unit = onOpenBrowser,
         onReadingPositionChange: (Int, String?) -> Unit = { _, _ -> },
         onVisibleAuthorsChange: (Set<Long>) -> Unit = {},
         frostedGlass: Boolean = this.frostedGlass,
@@ -107,12 +121,15 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
                         state = state,
                         postUrl = "https://www.nodeseek.com/post-1-1",
                         onBack = onBack,
-                        onOpenBrowser = {},
+                        onOpenBrowser = onOpenBrowser,
+                        onLinkClick = onLinkClick,
                         onImageClick = {},
                         onRetry = onRetry,
                         onLoadMore = onLoadMore,
                         onLoadPage = onLoadPage,
                         onLoadPrevious = onLoadPrevious,
+                        onSelectNestedReplyMode = onSelectNestedReplyMode,
+                        onToggleTreeBranchCollapsed = onToggleTreeBranchCollapsed,
                         onJumpToFloor = onJumpToFloor,
                         onQuote = onQuote,
                         onReply = onReply,
@@ -156,6 +173,50 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
     }
 
     @Test
+    fun `segmented long opening post offers full-body selection dialog covering all segments`() {
+        val clipboard = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("previous", "previous clipboard value"))
+        val inlines = buildList {
+            for (i in 1..120) {
+                add(InlineNode.Text("segment-line-$i"))
+                if (i < 120) add(InlineNode.LineBreak)
+            }
+        }
+        val longBody = content("ignored").copy(nodes = listOf(RichNode.Paragraph(inlines)))
+        val expectedFullBody = longBody.nodes.copyableText()
+        setScreen(PostDetailUiState(title = "long thread title", body = longBody))
+
+        // The segmented opening post keeps its action row on the last slice, below the fold.
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("楼层操作"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("楼层操作").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText("选择并复制正文")
+            .assertExists()
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("选择正文").assertIsDisplayed()
+        composeRule.onNodeWithText(expectedFullBody).assertIsDisplayed()
+        composeRule.onNodeWithText("复制全部").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(expectedFullBody, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        composeRule.onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    @Test
+    fun `short unsegmented opening post does not add redundant full-body selection action`() {
+        setScreen(PostDetailUiState(title = "short thread title", body = content("short body")))
+
+        composeRule.onNodeWithContentDescription("楼层操作").performClick()
+        composeRule.onNodeWithText("选择并复制标题").assertIsDisplayed()
+        composeRule.onAllNodesWithText("选择并复制正文").assertCountEquals(0)
+    }
+
+    @Test
     fun `jumping to a loaded floor scrolls locally without requesting its server page`() {
         val requested = mutableListOf<String>()
         var position: Pair<Int, String?>? = null
@@ -194,9 +255,9 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         assertEquals(2 to "#12", position)
     }
 
-    /** 到最新 must wait for the requested page and land at its foot, not its first floor. */
+    /** 到最新 asks for the last page and lands on its final comment, not its first floor. */
     @Test
-    fun `latest waits for the last page before scrolling to its final floor`() {
+    fun `latest requests the last page and lands on its final floor`() {
         var state by mutableStateOf(jumpedState())
         val requests = mutableListOf<Int>()
         composeRule.setContent {
@@ -210,6 +271,14 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
                     onRetry = {},
                     onLoadMore = {},
                     onLoadPage = { requests += it },
+                    onLoadLatest = {
+                        requests += 40
+                        state = jumpedState(
+                            floors = (391..400).toList(),
+                            page = 40,
+                            pendingScroll = PendingScroll(40, latest = true),
+                        ).copy(hasNextPage = false)
+                    },
                     onVerify = {},
                 )
             }
@@ -217,9 +286,17 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         composeRule.onNodeWithContentDescription("点击跳楼", substring = true).performClick()
         composeRule.onNodeWithText("到最新").performClick()
         assertEquals(listOf(40), requests)
-        state = jumpedState(floors = (391..400).toList(), page = 40).copy(hasNextPage = false)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("floor 400").assertIsDisplayed()
+        composeRule.onNodeWithText("floor 391").assertDoesNotExist()
+    }
+
+    /** The pending destination itself has to say "foot of the page", not just "last page". */
+    @Test
+    fun `latest lands on the final comment instead of the page start`() {
+        setScreen(jumpedState(pendingScroll = PendingScroll(page = 13, latest = true)).copy(totalPages = 13))
+        composeRule.onNodeWithText("floor 130").assertIsDisplayed()
+        composeRule.onNodeWithText("floor 121").assertDoesNotExist()
     }
 
     @Test
@@ -293,9 +370,187 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
                 ),
             ),
         )
-        setScreen(jumpedState().copy(comments = listOf(reply), commentPages = listOf(13)), onJumpToFloor = { requested = it })
+        setScreen(jumpedState().copy(postId = 1, comments = listOf(reply), commentPages = listOf(13)), onJumpToFloor = { requested = it })
         composeRule.onNodeWithText("轻舟 · 8楼").assertIsDisplayed().performClick()
         assertEquals("#8", requested)
+    }
+
+    private fun nestedThread(mode: NestedReplyMode, collapsed: Set<Int> = emptySet()): PostDetailUiState {
+        val child = content("child reply", floor = "#2").copy(
+            nodes = listOf(RichNode.Paragraph(listOf(InlineNode.QuoteRef("parent", "#1", "/post-1-1#1"), InlineNode.Text("child reply")))),
+        )
+        return PostDetailUiState(
+            postId = 1,
+            body = content("opening", floor = "#0"),
+            comments = listOf(content("parent reply", floor = "#1"), child),
+            nestedReplyMode = mode,
+            collapsedTreeFloors = collapsed,
+        )
+    }
+
+    private fun replyTo(text: String, floor: Int, targets: List<Int>): PostContent =
+        content(text, floor = "#$floor").copy(
+            nodes = listOf(
+                RichNode.Paragraph(
+                    targets.map { target -> InlineNode.QuoteRef("tester", "#$target", "/post-1-1#$target") } +
+                        InlineNode.Text(text),
+                ),
+            ),
+        )
+
+    private fun nestedThreadWith(comments: List<PostContent>, mode: NestedReplyMode): PostDetailUiState =
+        PostDetailUiState(
+            postId = 1,
+            body = content("opening", floor = "#0"),
+            comments = comments,
+            nestedReplyMode = mode,
+        )
+
+    @Test
+    fun `comments header offers all four nested reply modes`() {
+        val selected = mutableListOf<NestedReplyMode>()
+        setScreen(nestedThread(NestedReplyMode.OFF), onSelectNestedReplyMode = { selected += it })
+        composeRule.onNodeWithText("楼中楼").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("关闭").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithText("按楼层平铺显示").assertIsDisplayed()
+        composeRule.onNodeWithText("归组").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithText("折叠进主楼预览舱").assertIsDisplayed()
+        composeRule.onNodeWithText("树状").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithText("按层级连线展开").assertIsDisplayed()
+        composeRule.onNodeWithText("内嵌").assertIsDisplayed().assertIsNotSelected()
+        composeRule.onNodeWithText("主楼内嵌并保留原楼层").assertIsDisplayed()
+        composeRule.onNodeWithText("树状").performClick()
+        assertEquals(listOf(NestedReplyMode.TREE), selected)
+    }
+
+    @Test
+    fun `grouped mode folds replies into the root preview pod`() {
+        var mode: NestedReplyMode? = null
+        var jumped: String? = null
+        setScreen(
+            nestedThread(NestedReplyMode.GROUPED),
+            onSelectNestedReplyMode = { mode = it },
+            onJumpToFloor = { jumped = it },
+        )
+        composeRule.onAllNodesWithText("已归入 1楼").assertCountEquals(0)
+        composeRule.onNodeWithText("child reply", substring = true).assertIsDisplayed().performClick()
+        assertEquals(NestedReplyMode.OFF, mode)
+        assertEquals("#2", jumped)
+    }
+
+    @Test
+    fun `grouped preview pod caps at two replies and opens the rest from its footer`() {
+        val comments = listOf(
+            content("parent reply", floor = "#1"),
+            replyTo("first child", floor = 2, targets = listOf(1)),
+            replyTo("second child", floor = 3, targets = listOf(1)),
+            replyTo("third child", floor = 4, targets = listOf(1)),
+        )
+        var mode: NestedReplyMode? = null
+        var jumped: String? = null
+        setScreen(
+            nestedThreadWith(comments, NestedReplyMode.GROUPED),
+            onSelectNestedReplyMode = { mode = it },
+            onJumpToFloor = { jumped = it },
+        )
+        composeRule.onNodeWithText("first child", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("second child", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("third child", substring = true).assertCountEquals(0)
+        composeRule.onNodeWithText("查看全部 3 条对话").assertIsDisplayed().performClick()
+        assertEquals(NestedReplyMode.OFF, mode)
+        assertEquals("#1", jumped)
+    }
+
+    @Test
+    fun `grouped preview pod labels the original poster and indirect reply target`() {
+        val comments = listOf(
+            content("parent reply", floor = "#1"),
+            replyTo("first child", floor = 2, targets = listOf(1)).copy(isOriginalPoster = true),
+            replyTo("second child", floor = 3, targets = listOf(2)).copy(isOriginalPoster = true),
+        )
+        setScreen(nestedThreadWith(comments, NestedReplyMode.GROUPED))
+        composeRule.onAllNodesWithText("楼主").assertCountEquals(2)
+        composeRule.onNodeWithText("▸ tester").assertIsDisplayed()
+    }
+
+    @Test
+    fun `grouped preview pod shows the other target of a multi-target reply`() {
+        val comments = listOf(
+            content("parent reply", floor = "#1"),
+            replyTo("first child", floor = 2, targets = listOf(1)),
+            replyTo("multi child", floor = 3, targets = listOf(1, 2)),
+        )
+        setScreen(nestedThreadWith(comments, NestedReplyMode.GROUPED))
+        composeRule.onNodeWithText("同时回复 #2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `inline mode keeps original floors and labels the nested parent`() {
+        setScreen(nestedThread(NestedReplyMode.INLINE))
+        composeRule.onAllNodesWithText("child reply", substring = true).assertCountEquals(2)
+        composeRule.onAllNodesWithText("已归入 1楼").assertCountEquals(1)
+        composeRule.onNodeWithText("已归入 1楼").assertIsDisplayed().assertHasClickAction().performClick()
+        composeRule.onAllNodesWithText("child reply", substring = true).assertCountEquals(2)
+    }
+
+    @Test
+    fun `tree mode indents descendants and offers a circular collapse control`() {
+        var toggled: Int? = null
+        setScreen(nestedThread(NestedReplyMode.TREE), onToggleTreeBranchCollapsed = { toggled = it })
+        val parentLeft = composeRule.onNodeWithText("parent reply").fetchSemanticsNode().boundsInRoot.left
+        val childLeft = composeRule.onNodeWithText("child reply", substring = true).fetchSemanticsNode().boundsInRoot.left
+        org.junit.Assert.assertTrue("child reply should indent past its parent", childLeft > parentLeft)
+        composeRule.onNodeWithContentDescription("收起回复").assertIsDisplayed().performClick()
+        assertEquals(1, toggled)
+        composeRule.onNodeWithText("child reply", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `tree mode marks replies beyond the indentation limit with the parent author`() {
+        val comments =
+            listOf(content("root floor", floor = "#1")) +
+                (2..5).map { floor -> replyTo("floor $floor", floor = floor, targets = listOf(floor - 1)) }
+        setScreen(nestedThreadWith(comments, NestedReplyMode.TREE))
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(6)
+        composeRule.onNodeWithText("▸ tester").assertIsDisplayed()
+    }
+
+    @Test
+    fun `collapsed tree branch shows expand count and hides descendants`() {
+        var toggled: Int? = null
+        setScreen(
+            nestedThread(NestedReplyMode.TREE, collapsed = setOf(1)),
+            onToggleTreeBranchCollapsed = { toggled = it },
+        )
+        composeRule.onNodeWithText("展开 1 条回复").assertIsDisplayed().performClick()
+        assertEquals(1, toggled)
+        composeRule.onAllNodesWithText("child reply", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `external quote opens its URL rather than treating its floor as local`() {
+        var opened: String? = null
+        var jumped: String? = null
+        val reply = content("reply", floor = "#1").copy(nodes = listOf(RichNode.Paragraph(listOf(InlineNode.QuoteRef("other", "#8", "/post-2-1#8"), InlineNode.Text(" quoted content")))))
+        setScreen(PostDetailUiState(postId = 1, body = content("body", floor = "#0"), comments = listOf(reply)), onOpenBrowser = { opened = it }, onJumpToFloor = { jumped = it })
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        composeRule.onNode(hasText("@", substring = true), useUnmergedTree = true)
+            .performTouchInput { click(Offset(centerX * 0.12f, centerY)) }
+        assertEquals("/post-2-1#8", opened)
+        assertEquals(null, jumped)
+    }
+
+    @Test
+    fun `same-post quote peeks a loaded floor without fetching it`() {
+        var requested: String? = null
+        val reply = content("reply", floor = "#2").copy(nodes = listOf(RichNode.Paragraph(listOf(InlineNode.QuoteRef("author", "#1", "/post-1-1#1"), InlineNode.Text(" quoted content")))))
+        setScreen(PostDetailUiState(postId = 1, body = content("opening", floor = "#0"), comments = listOf(content("loaded target", floor = "#1"), reply), nestedReplyMode = NestedReplyMode.OFF), onJumpToFloor = { requested = it })
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+        composeRule.onNode(hasText("@", substring = true), useUnmergedTree = true)
+            .performTouchInput { click(Offset(centerX * 0.12f, centerY)) }
+        composeRule.onAllNodes(isDialog()).assertCountEquals(1)
+        composeRule.onNodeWithText("跳转到楼层").assertIsDisplayed()
+        assertEquals(null, requested)
     }
 
     /** Renders a thread opened from a feed row, still loading. */
@@ -414,6 +669,56 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
 
         composeRule.onNodeWithText("blocked reply").assertIsDisplayed()
         composeRule.onAllNodesWithText("已屏蔽用户的评论").assertCountEquals(0)
+    }
+
+    @Test
+    fun `hiding signatures preserves post and reply text and can be reversed`() {
+        val opening =
+            content("opening body", author = "op", floor = "#0").copy(
+                signatureNodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text("opening signature")))),
+            )
+        val reply =
+            content("reply body", floor = "#1").copy(
+                signatureNodes = listOf(RichNode.Paragraph(listOf(InlineNode.Text("reply signature")))),
+            )
+        val state =
+            mutableStateOf(
+                PostDetailUiState(
+                    title = "signature test",
+                    body = opening,
+                    comments = listOf(reply),
+                ),
+            )
+
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = frostedGlass) {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides false) {
+                    PostDetailScreen(
+                        state = state.value,
+                        postUrl = "https://www.nodeseek.com/post-1-1",
+                        onBack = {},
+                        onOpenBrowser = {},
+                        onImageClick = {},
+                        onRetry = {},
+                        onLoadMore = {},
+                        onVerify = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("opening signature").assertIsDisplayed()
+        composeRule.onNodeWithText("reply signature").assertIsDisplayed()
+
+        composeRule.runOnIdle { state.value = state.value.copy(hideUserSignatures = true) }
+        composeRule.onAllNodesWithText("opening signature").assertCountEquals(0)
+        composeRule.onAllNodesWithText("reply signature").assertCountEquals(0)
+        composeRule.onNodeWithText("opening body").assertIsDisplayed()
+        composeRule.onNodeWithText("reply body").assertIsDisplayed()
+
+        composeRule.runOnIdle { state.value = state.value.copy(hideUserSignatures = false) }
+        composeRule.onNodeWithText("opening signature").assertIsDisplayed()
+        composeRule.onNodeWithText("reply signature").assertIsDisplayed()
     }
 
     private fun signedInState(reactions: PostReactions? = PostReactions()) =
@@ -730,6 +1035,64 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
     @Test
     fun `joining page one does not move the reader onto the opening post`() =
         assertHeaderPrependKeepsReply(page = 2, firstFloor = 11)
+
+    @Test
+    fun `joining page one with a heavily segmented opening post after scrolling past the header keeps the reply anchored`() {
+        val longBodyInlines = buildList {
+            for (i in 1..4000) {
+                add(InlineNode.Text("opening-line-$i"))
+                if (i < 4000) add(InlineNode.LineBreak)
+            }
+        }
+        val longBody = content("the opening post").copy(nodes = listOf(RichNode.Paragraph(longBodyInlines)))
+        var state by mutableStateOf(
+            jumpedState(page = 2, floors = (11..20).toList()).copy(body = longBody),
+        )
+        composeRule.setContent {
+            PlazaTheme(frostedGlass = frostedGlass) {
+                PostDetailScreen(
+                    state = state,
+                    postUrl = "https://www.nodeseek.com/post-1-2",
+                    onBack = {},
+                    onOpenBrowser = {},
+                    onImageClick = {},
+                    onRetry = {},
+                    onLoadMore = {},
+                    onLoadPrevious = { state = state.copy(isPrepending = true) },
+                    onVerify = {},
+                )
+            }
+        }
+        // Scroll past the header so firstVisibleItemIndex >= headerItemCount, then scroll gently
+        // backward within the reply stream to trigger loadPrevious while the header stays off-screen.
+        composeRule.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipeUp(startY = bottom * 0.75f, endY = bottom * 0.45f)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipeDown(startY = bottom * 0.45f, endY = bottom * 0.52f)
+        }
+        composeRule.runOnIdle { assertEquals(true, state.isPrepending) }
+        val anchorFloor = if (composeRule.onAllNodesWithText("floor 12").fetchSemanticsNodes().isNotEmpty()) {
+            "floor 12"
+        } else {
+            "floor 13"
+        }
+        val before = composeRule.onNodeWithText(anchorFloor).fetchSemanticsNode().positionInRoot.y
+        composeRule.runOnIdle {
+            state = state.copy(
+                isPrepending = false,
+                firstLoadedPage = 1,
+                comments = (1..10).map { content("floor $it", floor = "#$it") } + state.comments,
+                commentPages = List(10) { 1 } + state.commentPages,
+            )
+        }
+        composeRule.waitForIdle()
+
+        val after = composeRule.onNodeWithText(anchorFloor).fetchSemanticsNode().positionInRoot.y
+        assertEquals("$anchorFloor jumped into the segmented opening post on page-1 prepend", before, after, 1f)
+        composeRule.onNodeWithText("opening-line-1").assertDoesNotExist()
+    }
 
     private fun assertHeaderPrependKeepsReply(page: Int, firstFloor: Int) {
         var state by mutableStateOf(jumpedState(page = page, floors = (firstFloor until firstFloor + 10).toList()))

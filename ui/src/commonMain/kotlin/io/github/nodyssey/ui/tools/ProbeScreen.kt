@@ -310,14 +310,14 @@ private data class ProbeChallengeRequest(
     val origin: String,
 )
 
-private data class ProbeTurnstileRequest(
+internal data class ProbeTurnstileRequest(
     val address: String,
     val kind: ProbeKind,
     val retryAfterVerification: () -> Unit,
 )
 
 @Composable
-private fun ProbeTurnstileDialog(
+internal fun ProbeTurnstileDialog(
     request: ProbeTurnstileRequest,
     viewModel: ProbeViewModel,
     userAgent: UserAgent,
