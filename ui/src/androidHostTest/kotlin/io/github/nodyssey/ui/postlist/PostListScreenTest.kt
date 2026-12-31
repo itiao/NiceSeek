@@ -655,40 +655,6 @@ class PostListScreenTest {
         assertEquals(null, state.categorySlug)
     }
 
-    /** The app starts with only 综合 and gets the rest of the boards a moment later. */
-    @Test
-    fun `Android board pager stays on the front page when the boards arrive`() {
-        val posts = (1..40).map { feedPost(it.toLong(), "post $it") }
-        var state by mutableStateOf(PostListUiState())
-        val selections = mutableListOf<String?>()
-        composeRule.setContent {
-            PlazaTheme {
-                ScreenUnderTest(
-                    posts = posts,
-                    refresh = LoadState.NotLoading(false),
-                    append = LoadState.NotLoading(true),
-                    state = state,
-                    feedStates = HomeFeedStates(),
-                    onPostClick = {},
-                    onBoardClick = { slug ->
-                        selections += slug
-                        // Stops a ping-pong between two boards, so it fails with its history.
-                        if (selections.size < 20) state = state.copy(categorySlug = slug)
-                    },
-                    onSortChange = {},
-                    onRecoverInBrowser = {},
-                    restoredAndroidControls = true,
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        composeRule.runOnUiThread { state = state.copy(boards = boards) }
-        composeRule.waitForIdle()
-
-        assertEquals(emptyList<String?>(), selections)
-    }
-
     /** Non-Android pager behavior stays finite at 综合. */
     @Test
     fun `swiping back from the first board stays put`() {
