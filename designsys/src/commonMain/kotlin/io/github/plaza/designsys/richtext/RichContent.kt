@@ -30,12 +30,10 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,9 +58,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -135,7 +135,6 @@ import io.github.plaza.designsys.resources.richtext_fold_title_fallback
 import io.github.plaza.designsys.resources.richtext_image_label
 import io.github.plaza.designsys.resources.richtext_image_load_failed
 import io.github.plaza.designsys.resources.richtext_image_loading
-import io.github.plaza.designsys.resources.richtext_image_play
 import io.github.plaza.designsys.resources.richtext_image_view_full
 import io.github.plaza.designsys.resources.richtext_quote_reply
 import io.github.plaza.designsys.resources.richtext_quote_source
@@ -731,9 +730,16 @@ private fun BlockImage(
     onLinkClick: (String) -> Unit,
 ) {
     var naturalSize by remember(node.url) { mutableStateOf(NaturalImageSizes[node.url]) }
-    var animated by remember(node.url) { mutableStateOf(false) }
     var allowMetered by remember(node.url) { mutableStateOf(false) }
     var retryToken by remember(node.url) { mutableIntStateOf(0) }
+    // The animated SVG currently on screen, when this image has one. Inline players autoplay as
+    // soon as they are visible; the still underneath is the poster until the first frame is drawn.
+    var player by remember(node.url, allowMetered, retryToken) { mutableStateOf<AnimatedSvgImage?>(null) }
+    var visible by remember(node.url) { mutableStateOf(false) }
+    // Mount the player the first time the image is actually on screen, so a long post full of
+    // animated SVGs does not spin up a browser per image while most of them are below the fold.
+    var seen by remember(node.url) { mutableStateOf(false) }
+    var playing by remember(player) { mutableStateOf(false) }
     val measuring = remember(node.url, retryToken, allowMetered) { naturalSize == null }
     var phase by remember(node.url, allowMetered, retryToken) {
         mutableStateOf(InlineImagePhase.Loading)
@@ -823,7 +829,7 @@ private fun BlockImage(
                     onSuccess = { success ->
                         phase = InlineImagePhase.Success
                         val image = success.result.image
-                        animated = image is AnimatedSvgImage || image is AnimatedSvgPreview
+                        player = (image as? AnimatedSvgPreview)?.player
                         // First write wins: an SVG's second, sharp decode comes back at display
                         // size in physical pixels, and recording that as "natural" would grow the
                         // image a density-multiple per pass.
@@ -851,8 +857,32 @@ private fun BlockImage(
                             } else {
                                 Modifier
                             },
-                        ).heightIn(max = Sizes.maxInlineImageHeight),
+                        ).heightIn(max = Sizes.maxInlineImageHeight)
+                        .onVisibilityChanged(minFractionVisible = 0f) {
+                            visible = it
+                            if (it) seen = true
+                        }
+                        // Once the live frame is on screen, the still beneath it must not show
+                        // through the animation's transparent pixels.
+                        .graphicsLayer { alpha = if (playing) 0f else 1f },
                 )
+            }
+            val inlinePlayer = player
+            if (inlinePlayer != null && phase == InlineImagePhase.Success && seen) {
+                key(inlinePlayer) {
+                    inlinePlayer.Playback(
+                        modifier =
+                        Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = if (playing) 1f else 0f },
+                        onReady = { playing = true },
+                        onFailed = {
+                            playing = false
+                            player = null
+                        },
+                        paused = !visible,
+                    )
+                }
             }
             if (phase == InlineImagePhase.Loading) {
                 Box(
@@ -875,28 +905,7 @@ private fun BlockImage(
                     }
                 }
             }
-            if (animated && phase == InlineImagePhase.Success && displayWidth >= 44.dp && pendingHeight >= 40.dp) {
-                val compactBadge = displayWidth < 120.dp || pendingHeight < 48.dp
-                val eink = LocalEinkMode.current
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.sm),
-                    shape = CircleShape,
-                    color = if (eink) MaterialTheme.colorScheme.surface else Color.Black.copy(alpha = 0.62f),
-                    contentColor = if (eink) MaterialTheme.colorScheme.onSurface else Color.White,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = if (compactBadge) 6.dp else 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        PlazaIcon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        if (!compactBadge) {
-                            Text(stringResource(Res.string.richtext_image_play), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-            if (cropped && !animated) {
+            if (cropped) {
                 // The gradient is the worst thing this app draws on electronic paper: a smooth ramp
                 // across thirty rows is exactly what a sixteen-level panel has to dither, and it sits
                 // in the middle of a post rather than off in some settings screen. On paper it becomes

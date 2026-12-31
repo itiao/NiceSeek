@@ -10,10 +10,14 @@ import coil3.request.ImageRequest
 /** Android and desktop JVM decode SVG through the vector decoder; iOS does not build this UI. */
 internal const val PLATFORM_USES_VECTOR_SVG: Boolean = true
 
-/** An inline still with a play badge. The full-screen request owns the source bytes. */
-class AnimatedSvgPreview(val still: Image) : Image by still
+/** An inline still of an animated SVG, with the player that animates it in place without a tap. */
+class AnimatedSvgPreview(val still: Image, val player: AnimatedSvgImage? = null) : Image by still {
+    // The source bytes now live alongside the preview so the post can play it; the memory cache
+    // has to count them or a screen of animated SVGs is evicted by half its real weight.
+    override val size: Long get() = player?.size ?: still.size
+}
 
-/** Coil draws the still. Only the current full-screen page mounts the player. */
+/** Coil draws the still. The full-screen page and inline posts mount the player. */
 interface AnimatedSvgImage : Image {
     @Composable
     fun Playback(

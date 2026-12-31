@@ -63,6 +63,7 @@ class CompatSvgParserTest {
                 val still = (loader.execute(preview) as SuccessResult).image
                 assertTrue(still is AnimatedSvgPreview)
                 assertTrue((still as AnimatedSvgPreview).still is BitmapImage)
+                assertTrue((still as AnimatedSvgPreview).player is AnimatedSvgImage)
                 assertEquals(40, still.width)
                 assertTrue(countNonTransparentPixels(still) > 0)
                 val full = (loader.execute(original) as SuccessResult).image
@@ -102,7 +103,7 @@ class CompatSvgParserTest {
     }
 
     @Test
-    fun `inline previews do not retain source bytes for animation playback`() = runTest {
+    fun `inline previews carry a player that autoplays and account for its source bytes`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val loader = ImageLoader.Builder(context).components { add(CompatSvgParser.decoderFactory()) }.build()
         val animatedFile = files.newFile("animated-preview.svg").apply {
@@ -119,8 +120,11 @@ class CompatSvgParserTest {
             val stillOriginal = (loader.execute(original) as SuccessResult).image
             val animatedFull = (loader.execute(animatedOriginal) as SuccessResult).image
 
-            assertFalse(animatedPreview is AnimatedSvgImage)
-            assertEquals(stillPreview.size, animatedPreview.size)
+            assertTrue(animatedPreview is AnimatedSvgPreview)
+            assertTrue((animatedPreview as AnimatedSvgPreview).player is AnimatedSvgImage)
+            assertFalse(stillPreview is AnimatedSvgPreview)
+            assertTrue(stillPreview is BitmapImage)
+            assertEquals(stillPreview.size + animatedFile.length(), animatedPreview.size)
             assertEquals(stillOriginal.size + animatedFile.length(), animatedFull.size)
         } finally {
             loader.shutdown()

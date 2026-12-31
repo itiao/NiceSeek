@@ -56,8 +56,9 @@ class CompatSvgParser(
         return object : Svg by parsed {
             override fun asImage(width: Int, height: Int): Image {
                 val still = parsed.asImage(width, height)
-                if (still is BitmapImage) return AnimatedSvgPreview(still)
-                return AndroidAnimatedSvg(still, bytes.toByteArray())
+                val source = bytes.toByteArray()
+                if (still is BitmapImage) return AnimatedSvgPreview(still, AndroidAnimatedSvg(still, source))
+                return AndroidAnimatedSvg(still, source)
             }
         }
     }
@@ -1156,6 +1157,9 @@ class AdaptiveSvgDecoderFactory(
         return factory.create(result, options, imageLoader)
     }
     private fun shouldRasterize(options: Options): Boolean {
+        // Inline previews need the parser's own visible-height crop and, for an animated SVG, the
+        // player that goes with the preview; the bitmap path would flatten both away.
+        if (options.getExtra(InlineSvgPreview) != null) return false
         val width = (options.size.width as? Dimension.Pixels)?.px ?: return false
         val height = (options.size.height as? Dimension.Pixels)?.px ?: return false
         return width <= maxRasterSizePx && height <= maxRasterSizePx

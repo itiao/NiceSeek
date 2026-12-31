@@ -50,7 +50,6 @@
          application module silently override a library's string of the same name, so a shared name
          would make this file look editable when it is not. -->
     <string name="richtext_image_loading">图片加载中…</string>
-    <string name="richtext_image_play">点击播放</string>
     <!-- Stands in for an image met where only text can go — running prose whose alt text is blank. -->
     <string name="richtext_image_label">图片</string>
     <!-- Iframes and videos are links; no third-party player loads before the reader opens one. -->
