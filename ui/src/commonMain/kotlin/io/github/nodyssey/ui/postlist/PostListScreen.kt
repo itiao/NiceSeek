@@ -442,6 +442,26 @@ fun PostListScreen(
         pagerState.settleOn(boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop))
     }
 
+    // WRAPDBG: temporary logging to find the loop the device tests hit. Removed before review.
+    SideEffect {
+        println("WRAPDBG compose boards=${boards.size} sel=$selectedIndex page=${pagerState.currentPage}")
+    }
+    LaunchedEffect(pagerState) {
+        androidx.compose.runtime.snapshotFlow {
+            "page=${pagerState.currentPage} target=${pagerState.targetPage} " +
+                "moving=${pagerState.isScrollInProgress} count=${pagerState.pageCount}"
+        }.collect { println("WRAPDBG pager $it") }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        var applies = 0
+        val handle =
+            androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { changed, _ ->
+                applies++
+                if (applies % 100 < 4) println("WRAPDBG apply $applies ${changed.joinToString().take(900)}")
+            }
+        onDispose { handle.dispose() }
+    }
+
     val directionThresholdPx = with(LocalDensity.current) { NavigationDirectionThreshold.toPx() }
     val currentOnNavigationBarHiddenChanged by
         rememberUpdatedState(onNavigationBarHiddenChanged)
