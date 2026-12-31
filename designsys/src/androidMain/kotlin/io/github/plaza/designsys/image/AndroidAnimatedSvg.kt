@@ -1,5 +1,6 @@
 package io.github.plaza.designsys.image
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Color
 import android.view.MotionEvent
@@ -65,11 +66,11 @@ class AndroidAnimatedSvg(
                 object : WebView(context) {
                     // An inline player sits under the post's own tap target and scroll gestures:
                     // it is a moving picture, never a scrollable page that eats the touch.
+                    // Deliberately never consumes a touch: the check below only exists because the
+                    // linter assumes a custom View that handles touches wants clicks, which this one
+                    // must pass through to the post behind it instead.
+                    @SuppressLint("ClickableViewAccessibility")
                     override fun onTouchEvent(event: MotionEvent): Boolean = false
-                    override fun performClick(): Boolean {
-                        super.performClick()
-                        return false
-                    }
 
                     override fun onDraw(canvas: Canvas) {
                         super.onDraw(canvas)
