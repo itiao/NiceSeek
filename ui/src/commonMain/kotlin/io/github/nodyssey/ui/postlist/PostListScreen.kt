@@ -388,10 +388,16 @@ fun PostListScreen(
     val boards = state.boards
     val selectedIndex = boards.indexOfFirst { it.slug == state.categorySlug }.coerceAtLeast(0)
     val androidBoardLoop = LocalRestoredAndroidControls.current && boards.size > 1
-    val pagerState = rememberPagerState(
-        initialPage = boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop),
-    ) {
-        boardPagerPageCount(boards.size, androidBoardLoop)
+    // A new pager when looping turns on or off, which happens at launch as the boards arrive after
+    // 综合. Carried over, the old page 0 would be the looping pager's mirror of the last board: the
+    // collector below would select that board while the effect after it moved back to 综合, and the
+    // two would then trade selections for as long as the screen stayed up.
+    val pagerState = androidx.compose.runtime.key(androidBoardLoop) {
+        rememberPagerState(
+            initialPage = boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop),
+        ) {
+            boardPagerPageCount(boards.size, androidBoardLoop)
+        }
     }
 
     /*
@@ -438,28 +444,8 @@ fun PostListScreen(
      * with the screen. Only a step to the immediate neighbour is animated — a tap on a distant pill
      * would otherwise fly through every board between the two, fetching each on the way past.
      */
-    LaunchedEffect(selectedIndex, androidBoardLoop) {
+    LaunchedEffect(pagerState, selectedIndex) {
         pagerState.settleOn(boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop))
-    }
-
-    // WRAPDBG: temporary logging to find the loop the device tests hit. Removed before review.
-    SideEffect {
-        println("WRAPDBG compose boards=${boards.size} sel=$selectedIndex page=${pagerState.currentPage}")
-    }
-    LaunchedEffect(pagerState) {
-        androidx.compose.runtime.snapshotFlow {
-            "page=${pagerState.currentPage} target=${pagerState.targetPage} " +
-                "moving=${pagerState.isScrollInProgress} count=${pagerState.pageCount}"
-        }.collect { println("WRAPDBG pager $it") }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        var applies = 0
-        val handle =
-            androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { changed, _ ->
-                applies++
-                if (applies % 100 < 4) println("WRAPDBG apply $applies ${changed.joinToString().take(900)}")
-            }
-        onDispose { handle.dispose() }
     }
 
     val directionThresholdPx = with(LocalDensity.current) { NavigationDirectionThreshold.toPx() }
