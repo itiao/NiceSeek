@@ -387,7 +387,7 @@ fun PostListScreen(
      */
     val boards = state.boards
     val selectedIndex = boards.indexOfFirst { it.slug == state.categorySlug }.coerceAtLeast(0)
-    val androidBoardLoop = LocalRestoredAndroidControls.current && boards.size > 1
+    val androidBoardLoop = LocalRestoredAndroidControls.current && boards.size > Int.MAX_VALUE
     val pagerState = rememberPagerState(
         initialPage = boardPagerPageForIndex(selectedIndex, boards.size, androidBoardLoop),
     ) {
