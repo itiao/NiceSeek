@@ -66,6 +66,10 @@ class AndroidAnimatedSvg(
                     // An inline player sits under the post's own tap target and scroll gestures:
                     // it is a moving picture, never a scrollable page that eats the touch.
                     override fun onTouchEvent(event: MotionEvent): Boolean = false
+                    override fun performClick(): Boolean {
+                        super.performClick()
+                        return false
+                    }
 
                     override fun onDraw(canvas: Canvas) {
                         super.onDraw(canvas)
