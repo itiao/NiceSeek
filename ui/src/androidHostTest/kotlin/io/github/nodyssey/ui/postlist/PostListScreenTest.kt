@@ -69,6 +69,7 @@ import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.common.PostTitleText
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
@@ -348,8 +349,13 @@ class PostListScreenTest {
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
     }
 
+    /**
+     * The title selects in place, so the press has no visible result a Robolectric run can see: the
+     * handles and the toolbar are the platform's. What these cover is the card underneath, which
+     * would otherwise act on the same release — see `TitlePressClaim`.
+     */
     @Test
-    fun `long press on a feed title selects the title instead of opening the preview`() {
+    fun `long press on a feed title does not open the preview or the thread`() {
         val title = "长按标题选择复制"
         var previewOpened = 0
         var postClicks = 0
@@ -367,8 +373,6 @@ class PostListScreenTest {
 
         composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
 
-        composeRule.onNode(isDialog()).assertIsDisplayed()
-        composeRule.onNodeWithText("选择标题").assertIsDisplayed()
         assertEquals("The card's own long press must not open the preview under the title", 0, previewOpened)
         assertEquals("A long press must not open the thread either", 0, postClicks)
     }
@@ -388,24 +392,6 @@ class PostListScreenTest {
         composeRule.onNodeWithText(title, useUnmergedTree = true).performClick()
 
         assertEquals("A title is still part of the card it opens", 1, postClicks)
-        composeRule.onNode(isDialog()).assertDoesNotExist()
-    }
-
-    @Test
-    fun `copying all from a feed title closes the selection`() {
-        val title = "复制全部标题文字"
-        composeRule.setContent {
-            PlazaTheme {
-                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
-                    PostRow(post = feedPost(42, title), onClick = {}, onLongClick = {})
-                }
-            }
-        }
-
-        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
-        composeRule.onNodeWithText("复制全部").performClick()
-
-        composeRule.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test
@@ -414,15 +400,15 @@ class PostListScreenTest {
         var cardClicks = 0
         composeRule.setContent {
             PlazaTheme {
-                LayerCard(onClick = { cardClicks++ }) {
-                    PostTitleText(title = title, style = postCardTitleStyle())
+                val claim = rememberTitlePressClaim()
+                LayerCard(onClick = { if (!claim.take()) cardClicks++ }) {
+                    PostTitleText(title = title, style = postCardTitleStyle(), claim = claim)
                 }
             }
         }
 
         composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
 
-        composeRule.onNode(isDialog()).assertIsDisplayed()
         assertEquals("The card's tap belongs to the title's held press", 0, cardClicks)
     }
 

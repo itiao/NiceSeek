@@ -33,6 +33,14 @@ import kotlinx.coroutines.withTimeout
  */
 fun Modifier.longPressAction(
     enabled: () -> Boolean = { true },
+    /**
+     * Whether the rest of the gesture is consumed once it fires.
+     *
+     * On for a press that is the whole gesture. Off for one that only has to say something about a
+     * gesture something else is already using: text selection takes the drag and the lift, and a
+     * detector that swallowed them would leave a selection that cannot be extended.
+     */
+    consumeAfterFiring: Boolean = true,
     onLongPress: () -> Unit,
 ): Modifier =
     pointerInput(Unit) {
@@ -60,7 +68,7 @@ fun Modifier.longPressAction(
                 onLongPress()
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    event.changes.forEach { it.consume() }
+                    if (consumeAfterFiring) event.changes.forEach { it.consume() }
                 } while (event.changes.any { it.pressed })
             }
         }

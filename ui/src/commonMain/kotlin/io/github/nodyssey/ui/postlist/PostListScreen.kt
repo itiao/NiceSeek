@@ -2060,14 +2060,14 @@ internal fun PostRow(
         PinnedRow(summary.title, onClick, modifier, compact = compact)
         return
     }
-    // A held press on the title is the title's, so the card's own preview stands down for it.
+    // A held press on the title is the title's, so the card's own tap and preview stand down for it.
     val titleClaim = rememberTitlePressClaim()
     val cardLongClick =
         onLongClick
             .takeIf { LocalRestoredAndroidControls.current }
-            ?.let { preview -> { if (!titleClaim.claimed) preview() } }
+            ?.let { preview -> { if (!titleClaim.take()) preview() } }
     LayerCard(
-        onClick = onClick,
+        onClick = { if (!titleClaim.take()) onClick() },
         onLongClick = cardLongClick,
         invokeLongClickOnRelease = LocalRestoredAndroidControls.current,
         modifier = modifier.fillMaxWidth(),
@@ -2196,8 +2196,9 @@ private fun PinnedRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) = CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+    val titleClaim = rememberTitlePressClaim()
     Surface(
-        onClick = onClick,
+        onClick = { if (!titleClaim.take()) onClick() },
         shape = if (compact) RoundedCornerShape(12.dp) else MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2220,6 +2221,7 @@ private fun PinnedRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+                claim = titleClaim,
             )
             PlazaIcon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,

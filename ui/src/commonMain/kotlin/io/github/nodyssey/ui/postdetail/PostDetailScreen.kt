@@ -157,6 +157,7 @@ import io.github.nodyssey.ui.common.bottomBarClearance
 import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.rememberShareText
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
 import io.github.nodyssey.ui.common.sharedThreadBoard
@@ -2142,9 +2143,17 @@ private fun ThreadHeader(
     onOpenOriginalPost: (() -> Unit)? = null,
     onTitlePlaced: (LayoutCoordinates) -> Unit = {},
 ) {
+    val titleClaim = rememberTitlePressClaim()
+    val openOriginal = onOpenOriginalPost
     Column(
         modifier =
-        modifier.then(if (onOpenOriginalPost != null) Modifier.clickable(onClick = onOpenOriginalPost) else Modifier),
+        modifier.then(
+            if (openOriginal != null) {
+                Modifier.clickable { if (!titleClaim.take()) openOriginal() }
+            } else {
+                Modifier
+            },
+        ),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         val category = body?.categoryTitle ?: preview?.categoryTitle
@@ -2193,6 +2202,7 @@ private fun ThreadHeader(
             modifier = Modifier
                 .sharedThreadTitle(postId, origin)
                 .onPlaced(onTitlePlaced),
+            claim = titleClaim,
         )
     }
 }

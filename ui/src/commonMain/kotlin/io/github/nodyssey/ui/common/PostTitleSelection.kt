@@ -14,51 +14,53 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_close
-import io.github.nodyssey.ui.resources.post_copy_title
 import io.github.nodyssey.ui.resources.post_copy_title_all
 import io.github.nodyssey.ui.resources.post_select_title
 import io.github.nodyssey.ui.resources.post_select_title_hint
 import io.github.nodyssey.ui.resources.post_title_copied
 import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.theme.Spacing
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * What a held press on a title took, so the card it sits in can stand down.
  *
- * A card's long press and a title's are two detectors on one press, and both fire at the same
- * timeout. Consumption cannot stop the card's: it acts on the timer, not on the release, so by the
- * time the title has consumed anything the card has already decided. The title therefore says what
- * it took, and the card asks before opening its own preview. Released when the dialog closes, which
- * is the earliest moment the claim can no longer matter: the dialog is modal, so nothing else can be
- * pressed while it is up.
+ * A selection's long press does not consume the pointer — the thread's floors were built around the
+ * same fact — so a card's tap and a card's long press both still fire on the release of a press that
+ * was selecting a title. The title says what it took instead, and the card asks before it acts.
+ *
+ * [take] answers for the one release that follows, and the mark expires, so a press that ended
+ * without a card action at all (a selection dragged past the tap slop) cannot swallow a tap a
+ * second later.
  */
 internal class TitlePressClaim {
-    var claimed by mutableStateOf(false)
-        private set
+    private var claimed: TimeMark? = null
 
     fun claim() {
-        claimed = true
+        claimed = TimeSource.Monotonic.markNow()
     }
 
-    fun release() {
-        claimed = false
+    /** True once, for the card action the release after the press may produce. */
+    fun take(): Boolean {
+        val mark = claimed ?: return false
+        claimed = null
+        return mark.elapsedNow() < CLAIM_WINDOW
+    }
+
+    private companion object {
+        /** A release follows its press by milliseconds; a deliberate tap comes much later. */
+        val CLAIM_WINDOW = 2.seconds
     }
 }
 
@@ -66,18 +68,16 @@ internal class TitlePressClaim {
 internal fun rememberTitlePressClaim(): TitlePressClaim = remember { TitlePressClaim() }
 
 /**
- * A post title that a held press puts into a selection.
+ * A post title that a held press puts into the platform's own selection: the handles, the drag, and
+ * the copy action in the system toolbar. No dialog — the words are selected where they are.
  *
- * The gesture belongs to the title rather than to the card it sits in, because the card already has
- * a long press of its own — the feed's preview, the space's card — and a reader who wants the words
- * is asking for something else than a reader who wants a peek at the thread. Holding the title
- * therefore opens [PostTitleSelectionDialog] and consumes the rest of the press, so the card's own
- * long press does not fire over it. A tap is left alone: that is why the press is watched rather
- * than claimed through `combinedClickable`.
+ * The card around it has to stand down for that press, which is what [claim] is for: the title marks
+ * the press as its own, and the card's own tap and long press ask before they act on the same
+ * release. A tap on the title still belongs to the card, which is why nothing here consumes.
  *
- * [style], [color], [fontWeight], [maxLines] and [overflow] go straight to the `Text`, so a list
- * keeps its own type and its read mark — the title is still drawn by whoever draws it, and only the
- * gesture is added here.
+ * [style], [color], [fontWeight], [maxLines] and [overflow] go straight to the `Text`, and [modifier]
+ * goes to the selection container around it, so a list keeps its own type, its read mark and its
+ * layout weight — the title is still drawn by whoever draws it.
  */
 @Composable
 internal fun PostTitleText(
@@ -88,44 +88,19 @@ internal fun PostTitleText(
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
-    /** For a card that has a long press of its own; see [TitlePressClaim]. */
+    /** For a card whose tap or long press would otherwise act on the same release. */
     claim: TitlePressClaim? = null,
 ) {
-    var selecting by remember(title) { mutableStateOf(false) }
-    val label = stringResource(Res.string.post_copy_title)
-    val haptics = LocalHapticFeedback.current
-    // The press below is installed once and keeps the lambda it was given, so it is handed the
-    // state this composition holds rather than the one the row was first drawn with.
-    val openSelection =
-        rememberUpdatedState {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            claim?.claim()
-            selecting = true
-        }
-    Text(
-        text = title,
-        style = style,
-        color = color,
-        fontWeight = fontWeight,
-        maxLines = maxLines,
-        overflow = overflow,
-        modifier =
-        modifier
-            .semantics {
-                onLongClick(label) {
-                    openSelection.value()
-                    true
-                }
-            }
-            .longPressAction { openSelection.value() },
-    )
-    if (selecting) {
-        PostTitleSelectionDialog(
-            title = title,
-            onDismiss = {
-                selecting = false
-                claim?.release()
-            },
+    SelectionContainer(
+        modifier = modifier.longPressAction(consumeAfterFiring = false) { claim?.claim() },
+    ) {
+        Text(
+            text = title,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = overflow,
         )
     }
 }
@@ -134,9 +109,8 @@ internal fun PostTitleText(
  * The title in a selection container of its own, with 复制全部 for the whole line.
  *
  * Only the title takes part in native selection, so 全选 in the toolbar means the title rather than
- * whatever else the screen has to say. The copy and its confirmation live here rather than at each
- * caller: every way in — a title in a list, the thread's 选择并复制标题 row — copies the same thing
- * and should say the same sentence about it.
+ * whatever else the screen has to say. Reached from the thread's 选择并复制标题 row, which is the
+ * way to a title that is no longer on screen.
  */
 @Composable
 internal fun PostTitleSelectionDialog(
@@ -144,7 +118,7 @@ internal fun PostTitleSelectionDialog(
     onDismiss: () -> Unit,
 ) {
     val copy = rememberClipboardCopy()
-    val label = stringResource(Res.string.post_copy_title)
+    val label = stringResource(Res.string.post_select_title)
     val copied = stringResource(Res.string.post_title_copied)
     val copyAndDismiss = {
         copy(label, title, copied)
@@ -152,7 +126,7 @@ internal fun PostTitleSelectionDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.post_select_title)) },
+        title = { Text(label) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
