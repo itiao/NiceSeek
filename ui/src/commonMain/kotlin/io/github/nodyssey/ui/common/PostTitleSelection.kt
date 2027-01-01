@@ -40,6 +40,32 @@ import io.github.plaza.designsys.theme.Spacing
 import org.jetbrains.compose.resources.stringResource
 
 /**
+ * What a held press on a title took, so the card it sits in can stand down.
+ *
+ * A card's long press and a title's are two detectors on one press, and both fire at the same
+ * timeout. Consumption cannot stop the card's: it acts on the timer, not on the release, so by the
+ * time the title has consumed anything the card has already decided. The title therefore says what
+ * it took, and the card asks before opening its own preview. Released when the dialog closes, which
+ * is the earliest moment the claim can no longer matter: the dialog is modal, so nothing else can be
+ * pressed while it is up.
+ */
+internal class TitlePressClaim {
+    var claimed by mutableStateOf(false)
+        private set
+
+    fun claim() {
+        claimed = true
+    }
+
+    fun release() {
+        claimed = false
+    }
+}
+
+@Composable
+internal fun rememberTitlePressClaim(): TitlePressClaim = remember { TitlePressClaim() }
+
+/**
  * A post title that a held press puts into a selection.
  *
  * The gesture belongs to the title rather than to the card it sits in, because the card already has
@@ -62,6 +88,8 @@ internal fun PostTitleText(
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    /** For a card that has a long press of its own; see [TitlePressClaim]. */
+    claim: TitlePressClaim? = null,
 ) {
     var selecting by remember(title) { mutableStateOf(false) }
     val label = stringResource(Res.string.post_copy_title)
@@ -71,6 +99,7 @@ internal fun PostTitleText(
     val openSelection =
         rememberUpdatedState {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            claim?.claim()
             selecting = true
         }
     Text(
@@ -91,7 +120,13 @@ internal fun PostTitleText(
             .longPressAction { openSelection.value() },
     )
     if (selecting) {
-        PostTitleSelectionDialog(title = title, onDismiss = { selecting = false })
+        PostTitleSelectionDialog(
+            title = title,
+            onDismiss = {
+                selecting = false
+                claim?.release()
+            },
+        )
     }
 }
 

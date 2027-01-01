@@ -132,6 +132,7 @@ import io.github.nodyssey.ui.common.PageJumpSheet
 import io.github.nodyssey.ui.common.PostBadges
 import io.github.nodyssey.ui.common.PostReplyStat
 import io.github.nodyssey.ui.common.PostTitleText
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorState
 import io.github.nodyssey.ui.common.SortMenuItem
@@ -2059,9 +2060,15 @@ internal fun PostRow(
         PinnedRow(summary.title, onClick, modifier, compact = compact)
         return
     }
+    // A held press on the title is the title's, so the card's own preview stands down for it.
+    val titleClaim = rememberTitlePressClaim()
+    val cardLongClick =
+        onLongClick
+            .takeIf { LocalRestoredAndroidControls.current }
+            ?.let { preview -> { if (!titleClaim.claimed) preview() } }
     LayerCard(
         onClick = onClick,
-        onLongClick = onLongClick.takeIf { LocalRestoredAndroidControls.current },
+        onLongClick = cardLongClick,
         invokeLongClickOnRelease = LocalRestoredAndroidControls.current,
         modifier = modifier.fillMaxWidth(),
         // 已读标记: the card's own fill, so the state is a block rather than one line of quieter text.
@@ -2114,6 +2121,7 @@ internal fun PostRow(
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadTitle(summary.postId, THREAD_ORIGIN_FEED) },
+            claim = titleClaim,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,

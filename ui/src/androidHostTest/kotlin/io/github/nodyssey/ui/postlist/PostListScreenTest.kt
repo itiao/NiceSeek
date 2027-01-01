@@ -68,6 +68,7 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
@@ -76,6 +77,7 @@ import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import io.github.plaza.designsys.component.LayerCard
 import io.github.plaza.designsys.theme.PlazaTheme
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
@@ -404,6 +406,24 @@ class PostListScreenTest {
         composeRule.onNodeWithText("复制全部").performClick()
 
         composeRule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a held title inside a plain card does not also open the card`() {
+        val title = "卡片里长按标题"
+        var cardClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                LayerCard(onClick = { cardClicks++ }) {
+                    PostTitleText(title = title, style = postCardTitleStyle())
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
+
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        assertEquals("The card's tap belongs to the title's held press", 0, cardClicks)
     }
 
     @Test
