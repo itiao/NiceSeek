@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "channel": "dev",
-  "versionName": "1.4.5",
-  "tag": "v1.4.5",
+  "versionName": "1.4.6-test.1",
+  "tag": "v1.4.6-test.1",
   "publishedOn": "2027-01-01",
-  "notes": "本次更新修复首页板块循环滑动的问题。\n\n### 修复\n\n- 修复启动时首页在「综合」与最后一个板块之间不停来回切换的问题；板块首尾循环滑动保留。\n\n\n**Full Changelog**: https://github.com/itiao/NiceSeek/compare/v1.4.4...v1.4.5",
+  "notes": "测试版，由 tag `v1.4.6-test.1` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 2027 新年限定体验：1 月 1 日至 7 日签到后显示新年问候；在「关于」页连点图标 5 次解锁纪念主题。\n\n### 修复\n\n- 单次资料请求返回未登录时保留登录状态并尝试恢复，不再直接退出登录。\n- 取消离线下载后不再继续请求和保存图片。\n- 修复终端背景色块缩放后出现的竖缝。\n\n**Full Changelog**: https://github.com/itiao/NiceSeek/compare/v1.4.5...v1.4.6-test.1",
   "apk": {
-    "name": "nodyssey-v1.4.5.apk",
-    "url": "https://github.com/itiao/NiceSeek/releases/download/v1.4.5/nodyssey-v1.4.5.apk",
-    "sizeBytes": 13075102,
-    "sha256": "2b3d6d8b922f40a21591e7f570efc40663299c65dbcb7fa39f280f19d3caf1a3"
+    "name": "nodyssey-v1.4.6-test.1.apk",
+    "url": "https://github.com/itiao/NiceSeek/releases/download/v1.4.6-test.1/nodyssey-v1.4.6-test.1.apk",
+    "sizeBytes": 13108638,
+    "sha256": "cdd1b9669799451657bd8790b344f49b3979df9fc3770bd89fd661a111626608"
   },
-  "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.5"
+  "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.6-test.1"
 }

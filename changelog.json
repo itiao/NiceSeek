@@ -2,6 +2,14 @@
   "schema": 1,
   "versions": [
     {
+      "versionName": "1.4.6-test.1",
+      "tag": "v1.4.6-test.1",
+      "publishedOn": "2027-01-01",
+      "preRelease": true,
+      "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.6-test.1",
+      "notes": "测试版，由 tag `v1.4.6-test.1` 构建。不是正式版本，可能不稳定。\n\n### 新增\n\n- 2027 新年限定体验：1 月 1 日至 7 日签到后显示新年问候；在「关于」页连点图标 5 次解锁纪念主题。\n\n### 修复\n\n- 单次资料请求返回未登录时保留登录状态并尝试恢复，不再直接退出登录。\n- 取消离线下载后不再继续请求和保存图片。\n- 修复终端背景色块缩放后出现的竖缝。\n\n**Full Changelog**: https://github.com/itiao/NiceSeek/compare/v1.4.5...v1.4.6-test.1"
+    },
+    {
       "versionName": "1.4.5",
       "tag": "v1.4.5",
       "publishedOn": "2027-01-01",
