@@ -2,6 +2,14 @@
   "schema": 1,
   "versions": [
     {
+      "versionName": "1.4.5",
+      "tag": "v1.4.5",
+      "publishedOn": "2027-01-01",
+      "preRelease": false,
+      "releaseUrl": "https://github.com/itiao/NiceSeek/releases/tag/v1.4.5",
+      "notes": "本次更新修复首页板块循环滑动的问题。\n\n### 修复\n\n- 修复启动时首页在「综合」与最后一个板块之间不停来回切换的问题；板块首尾循环滑动保留。"
+    },
+    {
       "versionName": "1.4.4",
       "tag": "v1.4.4",
       "publishedOn": "2026-12-31",
