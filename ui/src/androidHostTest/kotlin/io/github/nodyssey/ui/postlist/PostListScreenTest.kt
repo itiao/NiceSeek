@@ -328,7 +328,9 @@ class PostListScreenTest {
             }
         }
 
-        val previewTarget = composeRule.onNodeWithText("preview target")
+        // The title takes a held press of its own now (see the title selection tests); the card's
+        // preview press is the rest of the card, so hold the author line.
+        val previewTarget = composeRule.onNodeWithText("tester")
         previewTarget.performTouchInput {
             down(center)
             advanceEventTime(1_000)
@@ -342,6 +344,66 @@ class PostListScreenTest {
         assertEquals("A long press must not open the full thread", 0, postClicks)
         composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    @Test
+    fun `long press on a feed title selects the title instead of opening the preview`() {
+        val title = "长按标题选择复制"
+        var previewOpened = 0
+        var postClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    PostRow(
+                        post = feedPost(42, title),
+                        onClick = { postClicks++ },
+                        onLongClick = { previewOpened++ },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title).performTouchInput { longClick() }
+
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText("选择标题").assertIsDisplayed()
+        assertEquals("The card's own long press must not open the preview under the title", 0, previewOpened)
+        assertEquals("A long press must not open the thread either", 0, postClicks)
+    }
+
+    @Test
+    fun `tapping a feed title still opens the post`() {
+        val title = "点击标题仍然进帖子"
+        var postClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    PostRow(post = feedPost(42, title), onClick = { postClicks++ }, onLongClick = {})
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title).performClick()
+
+        assertEquals("A title is still part of the card it opens", 1, postClicks)
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `copying all from a feed title closes the selection`() {
+        val title = "复制全部标题文字"
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    PostRow(post = feedPost(42, title), onClick = {}, onLongClick = {})
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title).performTouchInput { longClick() }
+        composeRule.onNodeWithText("复制全部").performClick()
+
+        composeRule.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test
@@ -567,7 +629,8 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("non-Android target").performTouchInput { longClick() }
+        // Anywhere on the card but the title: the title's own long press is not the shell's.
+        composeRule.onNodeWithText("tester").performTouchInput { longClick() }
 
         assertEquals(false, previewOpened)
     }

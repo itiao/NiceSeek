@@ -55,7 +55,7 @@ import io.github.nodyssey.data.settings.SettingsRepository
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.ui.account.AccountMessage
 import io.github.nodyssey.ui.common.LocalFixedBottomBarHeight
-import io.github.nodyssey.ui.common.longPressToEdit
+import io.github.nodyssey.ui.common.longPressAction
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_cancel
 import io.github.nodyssey.ui.resources.action_delete
@@ -570,7 +570,7 @@ private fun MyThemesBlock(
                             labelColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
                         ),
                         border = BorderStroke(1.dp, if (isSelected) scheme.secondaryContainer else scheme.outline),
-                        modifier = Modifier.height(ChipHeight).longPressToEdit { menuFor = theme },
+                        modifier = Modifier.height(ChipHeight).longPressAction { menuFor = theme },
                     )
                     DropdownMenu(
                         expanded = menuFor == theme,

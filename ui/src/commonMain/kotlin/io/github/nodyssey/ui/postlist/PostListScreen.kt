@@ -131,6 +131,7 @@ import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.common.PageJumpSheet
 import io.github.nodyssey.ui.common.PostBadges
 import io.github.nodyssey.ui.common.PostReplyStat
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorState
 import io.github.nodyssey.ui.common.SortMenuItem
@@ -2105,8 +2106,8 @@ internal fun PostRow(
             }
             PostBadges(summary, showAward = showAwardBadge)
         }
-        Text(
-            text = summary.title,
+        PostTitleText(
+            title = summary.title,
             style = postCardTitleStyle(sizeSp = if (compact) 14f else 15f, lineHeightSp = if (compact) 20f else 22f),
             color = readMarkTitleColor(post.isRead),
             fontWeight = readMarkTitleWeight(post.isRead),
@@ -2205,8 +2206,8 @@ private fun PinnedRow(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
-            Text(
-                text = title,
+            PostTitleText(
+                title = title,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

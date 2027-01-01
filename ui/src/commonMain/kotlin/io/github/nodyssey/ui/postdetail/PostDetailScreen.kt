@@ -146,6 +146,8 @@ import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.NodeSeekIcons
 import io.github.nodyssey.ui.common.PlazaSheet
+import io.github.nodyssey.ui.common.PostTitleSelectionDialog
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.RoleBadgeRow
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
@@ -242,7 +244,6 @@ import io.github.nodyssey.ui.resources.post_select_and_copy_body
 import io.github.nodyssey.ui.resources.post_share_image
 import io.github.nodyssey.ui.resources.post_share_image_failed
 import io.github.nodyssey.ui.resources.post_share_image_generating
-import io.github.nodyssey.ui.resources.post_title_copied
 import io.github.nodyssey.ui.resources.post_track_full
 import io.github.nodyssey.ui.resources.post_track_thread
 import io.github.nodyssey.ui.resources.post_tracked
@@ -1182,15 +1183,7 @@ fun PostDetailScreen(
         CommentPinDialog(target.pinned, onDismissCommentPin, onConfirmCommentPin)
     }
     titleToCopy?.let { title ->
-        val copied = stringResource(Res.string.post_title_copied)
-        PostTitleDialog(
-            title = title,
-            onDismiss = { titleToCopy = null },
-            onCopyAll = {
-                copy("title", title, copied)
-                titleToCopy = null
-            },
-        )
+        PostTitleSelectionDialog(title = title, onDismiss = { titleToCopy = null })
     }
     if (showFullBodySelection) {
         val fullBodyText = remember(state.body) { state.body?.nodes?.copyableText()?.takeIf { it.isNotBlank() } }
@@ -2193,8 +2186,8 @@ private fun ThreadHeader(
                 }
             }
         }
-        Text(
-            text = title,
+        PostTitleText(
+            title = title,
             style = postCardTitleStyle().hangLeadingPunctuation(title),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier

@@ -42,7 +42,9 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.PostBadges
 import io.github.nodyssey.ui.common.PostReplyStat
+import io.github.nodyssey.ui.common.PostTitleSelectionDialog
 import io.github.nodyssey.ui.common.UserNoteTag
+import io.github.nodyssey.ui.common.longPressAction
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.readMarkCardColor
 import io.github.nodyssey.ui.common.readMarkTitleColor
@@ -135,6 +137,9 @@ private fun CardText(
     origin: String?,
     modifier: Modifier = Modifier,
 ) {
+    // The keyword marks are drawn by HighlightedText itself, so the held press that copies a title
+    // is added here rather than inside it; see PostTitleText for the same gesture on a plain title.
+    var selectingTitle by remember(summary.title) { mutableStateOf(false) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ResultCardGap)) {
         HighlightedText(
             text = summary.title,
@@ -145,7 +150,10 @@ private fun CardText(
             color = readMarkTitleColor(post.isRead),
             fontWeight = readMarkTitleWeight(post.isRead),
             maxLines = 2,
-            modifier = Modifier.sharedThreadTitle(summary.postId, origin),
+            modifier =
+            Modifier
+                .sharedThreadTitle(summary.postId, origin)
+                .longPressAction { selectingTitle = true },
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -180,6 +188,9 @@ private fun CardText(
             PostBadges(summary)
             PostReplyStat(post)
         }
+    }
+    if (selectingTitle) {
+        PostTitleSelectionDialog(title = summary.title, onDismiss = { selectingTitle = false })
     }
 }
 

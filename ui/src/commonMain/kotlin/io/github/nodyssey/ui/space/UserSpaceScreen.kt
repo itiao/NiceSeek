@@ -71,6 +71,7 @@ import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.LockBadge
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.MediumButtonStyle
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.RoleBadgeRow
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
@@ -927,8 +928,8 @@ internal fun SpacePostRow(
 ) {
     LayerCard(onClick = onClick, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = post.title,
+            PostTitleText(
+                title = post.title,
                 style = postCardTitleStyle(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
