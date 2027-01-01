@@ -363,7 +363,7 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(title).performTouchInput { longClick() }
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
 
         composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithText("选择标题").assertIsDisplayed()
@@ -383,7 +383,7 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(title).performClick()
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performClick()
 
         assertEquals("A title is still part of the card it opens", 1, postClicks)
         composeRule.onNode(isDialog()).assertDoesNotExist()
@@ -400,7 +400,7 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(title).performTouchInput { longClick() }
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
         composeRule.onNodeWithText("复制全部").performClick()
 
         composeRule.onNode(isDialog()).assertDoesNotExist()
