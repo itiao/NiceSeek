@@ -57,10 +57,10 @@ class AccountRequestGate {
         }
     }
 
-    suspend fun pause() {
+    suspend fun pause(accountChange: Boolean = true) {
         val jobs = lock.withLock {
             paused = true
-            revision.value += 1
+            if (accountChange) revision.value += 1
             running.toList()
         }
         jobs.forEach { it.cancelAndJoin() }
