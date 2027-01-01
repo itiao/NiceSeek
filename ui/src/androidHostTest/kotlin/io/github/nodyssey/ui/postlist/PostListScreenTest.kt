@@ -69,8 +69,8 @@ import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.common.PostTitleText
-import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.postCardTitleStyle
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.richtext.PostRichContent

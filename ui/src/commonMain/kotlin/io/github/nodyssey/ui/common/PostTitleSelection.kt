@@ -28,10 +28,10 @@ import io.github.nodyssey.ui.resources.post_select_title_hint
 import io.github.nodyssey.ui.resources.post_title_copied
 import io.github.plaza.designsys.component.rememberClipboardCopy
 import io.github.plaza.designsys.theme.Spacing
+import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * What a held press on a title took, so the card it sits in can stand down.
