@@ -152,6 +152,7 @@ import io.github.nodyssey.ui.common.RoleBadgeRow
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
+import io.github.nodyssey.ui.common.TitlePressClaim
 import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.bottomBarClearance
 import io.github.nodyssey.ui.common.describedAsLoading
@@ -2142,8 +2143,12 @@ private fun ThreadHeader(
     /** Fetches page 1 and scrolls to the opening post; null when it is already on screen. */
     onOpenOriginalPost: (() -> Unit)? = null,
     onTitlePlaced: (LayoutCoordinates) -> Unit = {},
+    /**
+     * Shared with the floor this header belongs to: the panel's long press and the title's selection
+     * answer the same press, so the two have to agree on which of them owns it.
+     */
+    titleClaim: TitlePressClaim,
 ) {
-    val titleClaim = rememberTitlePressClaim()
     val openOriginal = onOpenOriginalPost
     Column(
         modifier =
@@ -2333,6 +2338,8 @@ private fun ThreadOpeningPost(
     var revealedHere by rememberSaveable(body?.commentId) { mutableStateOf(false) }
     val blocked = body != null && body.isBlocked && !showBlockedContent && !revealedHere
     val longPress = onMore.takeIf { showOpeningPost && !blocked }
+    // The header's title selects in place, and the panel this floor opens stands down for that press.
+    val titleClaim = rememberTitlePressClaim()
     // Read in the title's placement callback, never in composition; the opening item is placed first.
     val opening = remember { OpeningCoordinates() }
     val shape =
@@ -2367,7 +2374,8 @@ private fun ThreadOpeningPost(
                 },
                 modifier = Modifier
                     .padding(horizontal = ThreadContentInset, vertical = Spacing.lg)
-                    .floorLongPress(longPress),
+                    .floorLongPress(longPress, claim = titleClaim),
+                titleClaim = titleClaim,
             )
         }
         if (!showOpeningPost) return@Column
@@ -2517,6 +2525,8 @@ private fun OriginalOpeningPost(
     var revealedHere by rememberSaveable(body?.commentId) { mutableStateOf(false) }
     val blocked = body != null && body.isBlocked && !showBlockedContent && !revealedHere
     val longPress = onMore.takeIf { showOpeningPost && !blocked }
+    // The header's title selects in place, and the panel this floor opens stands down for that press.
+    val titleClaim = rememberTitlePressClaim()
     val opening = remember { OpeningCoordinates() }
     val layers = LocalPlazaLayers.current
     val spacing = Arrangement.spacedBy(OriginalOpeningGap)
@@ -2535,7 +2545,8 @@ private fun OriginalOpeningPost(
                         onTitleBottom(bottom.roundToInt())
                     }
                 },
-                modifier = Modifier.floorLongPress(longPress),
+                modifier = Modifier.floorLongPress(longPress, claim = titleClaim),
+                titleClaim = titleClaim,
             )
         }
         if (!showOpeningPost) return@cardContent
@@ -3373,15 +3384,24 @@ internal fun Modifier.authorClickable(uid: Long?, onAuthorClick: (Long) -> Unit)
  * on the card as a whole, from [floorLongPressSemantics], beside the ⋯ that is always there.
  */
 @Composable
-internal fun Modifier.floorLongPress(onLongPress: (() -> Unit)?): Modifier {
+internal fun Modifier.floorLongPress(
+    onLongPress: (() -> Unit)?,
+    /**
+     * A title inside the region this covers: a held press on it is the title's and starts a
+     * selection, not this panel. See [TitlePressClaim].
+     */
+    claim: TitlePressClaim? = null,
+): Modifier {
     if (onLongPress == null) return this
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(onLongPress)
-    return pointerInput(Unit) {
+    return pointerInput(claim) {
         detectTapGestures(
             onLongPress = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                current()
+                if (claim?.take() != true) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    current()
+                }
             },
         )
     }
