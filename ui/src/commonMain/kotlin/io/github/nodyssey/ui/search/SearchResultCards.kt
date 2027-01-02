@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,11 +43,14 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.PostBadges
 import io.github.nodyssey.ui.common.PostReplyStat
+import io.github.nodyssey.ui.common.TitlePressClaim
 import io.github.nodyssey.ui.common.UserNoteTag
+import io.github.nodyssey.ui.common.longPressAction
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.readMarkCardColor
 import io.github.nodyssey.ui.common.readMarkTitleColor
 import io.github.nodyssey.ui.common.readMarkTitleWeight
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
 import io.github.nodyssey.ui.common.sharedThreadBoard
@@ -100,8 +104,10 @@ internal fun SearchPostCard(
     origin: String? = null,
 ) {
     val summary = post.summary
+    // A held press on the title selects it, and this card's own tap stands down for that press.
+    val titleClaim = rememberTitlePressClaim()
     LayerCard(
-        onClick = onClick,
+        onClick = { if (!titleClaim.take()) onClick() },
         modifier = modifier.fillMaxWidth(),
         // 已读标记, the same block the feed paints; see `readMarkCardColor`.
         containerColor = readMarkCardColor(post.isRead),
@@ -109,7 +115,7 @@ internal fun SearchPostCard(
         contentPadding = ResultCardPadding,
     ) {
         if (avatarSize == null) {
-            CardText(post, summary, highlight, origin, Modifier.fillMaxWidth())
+            CardText(post, summary, highlight, origin, titleClaim, Modifier.fillMaxWidth())
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(ResultAvatarGap)) {
                 UserAvatar(
@@ -120,7 +126,7 @@ internal fun SearchPostCard(
                     // above the words it belongs to reads as a misalignment rather than as air.
                     modifier = Modifier.padding(top = 1.dp).sharedThreadAvatar(summary.postId, origin),
                 )
-                CardText(post, summary, highlight, origin, Modifier.weight(1f))
+                CardText(post, summary, highlight, origin, titleClaim, Modifier.weight(1f))
             }
         }
     }
@@ -133,20 +139,29 @@ private fun CardText(
     summary: PostSummary,
     highlight: String?,
     origin: String?,
+    claim: TitlePressClaim?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ResultCardGap)) {
-        HighlightedText(
-            text = summary.title,
-            query = highlight,
-            style = postCardTitleStyle(sizeSp = 15f, lineHeightSp = 22f),
-            // A read thread's title recedes only while the title is what carries the state; a
-            // painted card keeps its ink.
-            color = readMarkTitleColor(post.isRead),
-            fontWeight = readMarkTitleWeight(post.isRead),
-            maxLines = 2,
-            modifier = Modifier.sharedThreadTitle(summary.postId, origin),
-        )
+        // The keyword marks are drawn by HighlightedText itself, so the selection and the claim go
+        // around it rather than inside it; PostTitleText is the same thing on a plain title.
+        SelectionContainer(
+            modifier =
+            Modifier
+                .sharedThreadTitle(summary.postId, origin)
+                .longPressAction(consumeAfterFiring = false) { claim?.claim() },
+        ) {
+            HighlightedText(
+                text = summary.title,
+                query = highlight,
+                style = postCardTitleStyle(sizeSp = 15f, lineHeightSp = 22f),
+                // A read thread's title recedes only while the title is what carries the state; a
+                // painted card keeps its ink.
+                color = readMarkTitleColor(post.isRead),
+                fontWeight = readMarkTitleWeight(post.isRead),
+                maxLines = 2,
+            )
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

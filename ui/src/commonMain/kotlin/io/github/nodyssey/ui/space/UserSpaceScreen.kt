@@ -71,6 +71,7 @@ import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.LockBadge
 import io.github.nodyssey.ui.common.MediumButton
 import io.github.nodyssey.ui.common.MediumButtonStyle
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.RoleBadgeRow
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
@@ -81,6 +82,7 @@ import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.common.lockBadgeDescription
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.rememberTabPagerState
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadBoard
 import io.github.nodyssey.ui.common.sharedThreadTitle
@@ -925,10 +927,15 @@ internal fun SpacePostRow(
     origin: String,
     onClick: () -> Unit,
 ) {
-    LayerCard(onClick = onClick, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val titleClaim = rememberTitlePressClaim()
+    LayerCard(
+        onClick = { if (!titleClaim.take()) onClick() },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = post.title,
+            PostTitleText(
+                title = post.title,
+                claim = titleClaim,
                 style = postCardTitleStyle(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

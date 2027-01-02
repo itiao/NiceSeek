@@ -58,6 +58,7 @@ import io.github.nodyssey.data.FeedPost
 import io.github.nodyssey.model.PostContent
 import io.github.nodyssey.ui.common.BoardTag
 import io.github.nodyssey.ui.common.PostBadges
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.resources.Res
@@ -201,8 +202,8 @@ internal fun PostPreviewOverlay(
                                             .padding(horizontal = PREVIEW_CONTENT_INSET, vertical = Spacing.md),
                                         verticalArrangement = Arrangement.spacedBy(PREVIEW_LINE_GAP),
                                     ) {
-                                        Text(
-                                            text = summary.title,
+                                        PostTitleText(
+                                            title = summary.title,
                                             style = previewTitleStyle,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,

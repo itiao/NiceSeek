@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,7 +72,9 @@ import io.github.nodyssey.model.PostSummary
 import io.github.nodyssey.ui.common.LocalDisplayDensity
 import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.PageJumpRail
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.postCardTitleStyle
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.navigation.FloatingGlassTestContent
 import io.github.nodyssey.ui.navigation.TopLevelDestination
 import io.github.nodyssey.ui.richtext.PostRichContent
@@ -76,7 +82,9 @@ import io.github.plaza.core.net.SiteError
 import io.github.plaza.core.net.SiteException
 import io.github.plaza.core.richtext.InlineNode
 import io.github.plaza.core.richtext.RichNode
+import io.github.plaza.designsys.component.LayerCard
 import io.github.plaza.designsys.theme.PlazaTheme
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -102,6 +110,16 @@ import org.robolectric.annotation.GraphicsMode
 class PostListScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    /** Stands in for the platform's selection toolbar, which Robolectric has no window for. */
+    private class RecordingToolbar : TextContextMenuProvider {
+        var shown = false
+
+        override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+            shown = true
+            awaitCancellation()
+        }
+    }
 
     /** Count actual transitions of this board's retained list from a scrolled position to its top. */
     @Composable
@@ -328,7 +346,9 @@ class PostListScreenTest {
             }
         }
 
-        val previewTarget = composeRule.onNodeWithText("preview target")
+        // The title takes a held press of its own now (see the title selection tests); the card's
+        // preview press is the rest of the card, so hold the author line.
+        val previewTarget = composeRule.onNodeWithText("tester")
         previewTarget.performTouchInput {
             down(center)
             advanceEventTime(1_000)
@@ -342,6 +362,89 @@ class PostListScreenTest {
         assertEquals("A long press must not open the full thread", 0, postClicks)
         composeRule.onNode(isDialog()).performTouchInput { click(Offset(1f, 1f)) }
         composeRule.onNodeWithText("查看详情").assertDoesNotExist()
+    }
+
+    /**
+     * A held press on a title starts a selection in place, and the card underneath must not act on
+     * the same release — see `TitlePressClaim`.
+     *
+     * sdk 27 and a stand-in toolbar keep Robolectric out of the platform's magnifier and floating
+     * toolbar, which it cannot host; `LinkSelectionCopyTest` in `:designsys` makes the same two
+     * accommodations. The recording toolbar is what proves the press selected something at all.
+     */
+    @Config(sdk = [27])
+    @Test
+    fun `long press on a feed title selects it without opening the preview or the thread`() {
+        val title = "长按标题选择复制"
+        val toolbar = RecordingToolbar()
+        var previewOpened = 0
+        var postClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(
+                    LocalRestoredAndroidControls provides true,
+                    LocalTextContextMenuToolbarProvider provides toolbar,
+                    LocalTextContextMenuDropdownProvider provides toolbar,
+                ) {
+                    PostRow(
+                        post = feedPost(42, title),
+                        onClick = { postClicks++ },
+                        onLongClick = { previewOpened++ },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        assertTrue("A held press on the title must start a selection", toolbar.shown)
+        assertEquals("The card's own long press must not open the preview under the title", 0, previewOpened)
+        assertEquals("A long press must not open the thread either", 0, postClicks)
+    }
+
+    @Test
+    fun `tapping a feed title still opens the post`() {
+        val title = "点击标题仍然进帖子"
+        var postClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(LocalRestoredAndroidControls provides true) {
+                    PostRow(post = feedPost(42, title), onClick = { postClicks++ }, onLongClick = {})
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performClick()
+
+        assertEquals("A title is still part of the card it opens", 1, postClicks)
+    }
+
+    @Config(sdk = [27])
+    @Test
+    fun `a held title inside a plain card does not also open the card`() {
+        val title = "卡片里长按标题"
+        val toolbar = RecordingToolbar()
+        var cardClicks = 0
+        composeRule.setContent {
+            PlazaTheme {
+                CompositionLocalProvider(
+                    LocalTextContextMenuToolbarProvider provides toolbar,
+                    LocalTextContextMenuDropdownProvider provides toolbar,
+                ) {
+                    val claim = rememberTitlePressClaim()
+                    LayerCard(onClick = { if (!claim.take()) cardClicks++ }) {
+                        PostTitleText(title = title, style = postCardTitleStyle(), claim = claim)
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText(title, useUnmergedTree = true).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        assertTrue("A held press on the title must start a selection", toolbar.shown)
+        assertEquals("The card's tap belongs to the title's held press", 0, cardClicks)
     }
 
     @Test
@@ -567,7 +670,8 @@ class PostListScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("non-Android target").performTouchInput { longClick() }
+        // Anywhere on the card but the title: the title's own long press is not the shell's.
+        composeRule.onNodeWithText("tester").performTouchInput { longClick() }
 
         assertEquals(false, previewOpened)
     }

@@ -131,6 +131,7 @@ import io.github.nodyssey.ui.common.PageJumpRail
 import io.github.nodyssey.ui.common.PageJumpSheet
 import io.github.nodyssey.ui.common.PostBadges
 import io.github.nodyssey.ui.common.PostReplyStat
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorState
 import io.github.nodyssey.ui.common.SortMenuItem
@@ -145,6 +146,7 @@ import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.readMarkCardColor
 import io.github.nodyssey.ui.common.readMarkTitleColor
 import io.github.nodyssey.ui.common.readMarkTitleWeight
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.settleOn
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
@@ -2058,9 +2060,15 @@ internal fun PostRow(
         PinnedRow(summary.title, onClick, modifier, compact = compact)
         return
     }
+    // A held press on the title is the title's, so the card's own tap and preview stand down for it.
+    val titleClaim = rememberTitlePressClaim()
+    val cardLongClick =
+        onLongClick
+            .takeIf { LocalRestoredAndroidControls.current }
+            ?.let { preview -> { if (!titleClaim.take()) preview() } }
     LayerCard(
-        onClick = onClick,
-        onLongClick = onLongClick.takeIf { LocalRestoredAndroidControls.current },
+        onClick = { if (!titleClaim.take()) onClick() },
+        onLongClick = cardLongClick,
         invokeLongClickOnRelease = LocalRestoredAndroidControls.current,
         modifier = modifier.fillMaxWidth(),
         // 已读标记: the card's own fill, so the state is a block rather than one line of quieter text.
@@ -2105,14 +2113,15 @@ internal fun PostRow(
             }
             PostBadges(summary, showAward = showAwardBadge)
         }
-        Text(
-            text = summary.title,
+        PostTitleText(
+            title = summary.title,
             style = postCardTitleStyle(sizeSp = if (compact) 14f else 15f, lineHeightSp = if (compact) 20f else 22f),
             color = readMarkTitleColor(post.isRead),
             fontWeight = readMarkTitleWeight(post.isRead),
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.thenIf(sharedWithThread) { Modifier.sharedThreadTitle(summary.postId, THREAD_ORIGIN_FEED) },
+            claim = titleClaim,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2187,8 +2196,9 @@ private fun PinnedRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) = CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+    val titleClaim = rememberTitlePressClaim()
     Surface(
-        onClick = onClick,
+        onClick = { if (!titleClaim.take()) onClick() },
         shape = if (compact) RoundedCornerShape(12.dp) else MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2205,12 +2215,13 @@ private fun PinnedRow(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
-            Text(
-                text = title,
+            PostTitleText(
+                title = title,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+                claim = titleClaim,
             )
             PlazaIcon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,

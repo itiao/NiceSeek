@@ -146,15 +146,19 @@ import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.LocalUserNotes
 import io.github.nodyssey.ui.common.NodeSeekIcons
 import io.github.nodyssey.ui.common.PlazaSheet
+import io.github.nodyssey.ui.common.PostTitleSelectionDialog
+import io.github.nodyssey.ui.common.PostTitleText
 import io.github.nodyssey.ui.common.RoleBadgeRow
 import io.github.nodyssey.ui.common.SelectableMenuItem
 import io.github.nodyssey.ui.common.SiteErrorSnackbar
 import io.github.nodyssey.ui.common.SiteErrorState
+import io.github.nodyssey.ui.common.TitlePressClaim
 import io.github.nodyssey.ui.common.UserNoteTag
 import io.github.nodyssey.ui.common.bottomBarClearance
 import io.github.nodyssey.ui.common.describedAsLoading
 import io.github.nodyssey.ui.common.postCardTitleStyle
 import io.github.nodyssey.ui.common.rememberShareText
+import io.github.nodyssey.ui.common.rememberTitlePressClaim
 import io.github.nodyssey.ui.common.sharedThreadAuthor
 import io.github.nodyssey.ui.common.sharedThreadAvatar
 import io.github.nodyssey.ui.common.sharedThreadBoard
@@ -242,7 +246,6 @@ import io.github.nodyssey.ui.resources.post_select_and_copy_body
 import io.github.nodyssey.ui.resources.post_share_image
 import io.github.nodyssey.ui.resources.post_share_image_failed
 import io.github.nodyssey.ui.resources.post_share_image_generating
-import io.github.nodyssey.ui.resources.post_title_copied
 import io.github.nodyssey.ui.resources.post_track_full
 import io.github.nodyssey.ui.resources.post_track_thread
 import io.github.nodyssey.ui.resources.post_tracked
@@ -1182,15 +1185,7 @@ fun PostDetailScreen(
         CommentPinDialog(target.pinned, onDismissCommentPin, onConfirmCommentPin)
     }
     titleToCopy?.let { title ->
-        val copied = stringResource(Res.string.post_title_copied)
-        PostTitleDialog(
-            title = title,
-            onDismiss = { titleToCopy = null },
-            onCopyAll = {
-                copy("title", title, copied)
-                titleToCopy = null
-            },
-        )
+        PostTitleSelectionDialog(title = title, onDismiss = { titleToCopy = null })
     }
     if (showFullBodySelection) {
         val fullBodyText = remember(state.body) { state.body?.nodes?.copyableText()?.takeIf { it.isNotBlank() } }
@@ -2148,10 +2143,22 @@ private fun ThreadHeader(
     /** Fetches page 1 and scrolls to the opening post; null when it is already on screen. */
     onOpenOriginalPost: (() -> Unit)? = null,
     onTitlePlaced: (LayoutCoordinates) -> Unit = {},
+    /**
+     * Shared with the floor this header belongs to: the panel's long press and the title's selection
+     * answer the same press, so the two have to agree on which of them owns it.
+     */
+    titleClaim: TitlePressClaim,
 ) {
+    val openOriginal = onOpenOriginalPost
     Column(
         modifier =
-        modifier.then(if (onOpenOriginalPost != null) Modifier.clickable(onClick = onOpenOriginalPost) else Modifier),
+        modifier.then(
+            if (openOriginal != null) {
+                Modifier.clickable { if (!titleClaim.take()) openOriginal() }
+            } else {
+                Modifier
+            },
+        ),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         val category = body?.categoryTitle ?: preview?.categoryTitle
@@ -2193,13 +2200,14 @@ private fun ThreadHeader(
                 }
             }
         }
-        Text(
-            text = title,
+        PostTitleText(
+            title = title,
             style = postCardTitleStyle().hangLeadingPunctuation(title),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .sharedThreadTitle(postId, origin)
                 .onPlaced(onTitlePlaced),
+            claim = titleClaim,
         )
     }
 }
@@ -2330,6 +2338,8 @@ private fun ThreadOpeningPost(
     var revealedHere by rememberSaveable(body?.commentId) { mutableStateOf(false) }
     val blocked = body != null && body.isBlocked && !showBlockedContent && !revealedHere
     val longPress = onMore.takeIf { showOpeningPost && !blocked }
+    // The header's title selects in place, and the panel this floor opens stands down for that press.
+    val titleClaim = rememberTitlePressClaim()
     // Read in the title's placement callback, never in composition; the opening item is placed first.
     val opening = remember { OpeningCoordinates() }
     val shape =
@@ -2364,7 +2374,8 @@ private fun ThreadOpeningPost(
                 },
                 modifier = Modifier
                     .padding(horizontal = ThreadContentInset, vertical = Spacing.lg)
-                    .floorLongPress(longPress),
+                    .floorLongPress(longPress, claim = titleClaim),
+                titleClaim = titleClaim,
             )
         }
         if (!showOpeningPost) return@Column
@@ -2514,6 +2525,8 @@ private fun OriginalOpeningPost(
     var revealedHere by rememberSaveable(body?.commentId) { mutableStateOf(false) }
     val blocked = body != null && body.isBlocked && !showBlockedContent && !revealedHere
     val longPress = onMore.takeIf { showOpeningPost && !blocked }
+    // The header's title selects in place, and the panel this floor opens stands down for that press.
+    val titleClaim = rememberTitlePressClaim()
     val opening = remember { OpeningCoordinates() }
     val layers = LocalPlazaLayers.current
     val spacing = Arrangement.spacedBy(OriginalOpeningGap)
@@ -2532,7 +2545,8 @@ private fun OriginalOpeningPost(
                         onTitleBottom(bottom.roundToInt())
                     }
                 },
-                modifier = Modifier.floorLongPress(longPress),
+                modifier = Modifier.floorLongPress(longPress, claim = titleClaim),
+                titleClaim = titleClaim,
             )
         }
         if (!showOpeningPost) return@cardContent
@@ -3370,15 +3384,24 @@ internal fun Modifier.authorClickable(uid: Long?, onAuthorClick: (Long) -> Unit)
  * on the card as a whole, from [floorLongPressSemantics], beside the ⋯ that is always there.
  */
 @Composable
-internal fun Modifier.floorLongPress(onLongPress: (() -> Unit)?): Modifier {
+internal fun Modifier.floorLongPress(
+    onLongPress: (() -> Unit)?,
+    /**
+     * A title inside the region this covers: a held press on it is the title's and starts a
+     * selection, not this panel. See [TitlePressClaim].
+     */
+    claim: TitlePressClaim? = null,
+): Modifier {
     if (onLongPress == null) return this
     val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(onLongPress)
-    return pointerInput(Unit) {
+    return pointerInput(claim) {
         detectTapGestures(
             onLongPress = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                current()
+                if (claim?.take() != true) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    current()
+                }
             },
         )
     }

@@ -1351,6 +1351,28 @@ class PostDetailScreenTest(private val frostedGlass: Boolean) {
         composeRule.onNodeWithText("回复 nssk").assertIsDisplayed()
     }
 
+    /**
+     * The title selects in place, so the opening floor's panel must stand down for that press: the
+     * header carries the panel's long press, and the title sits inside it.
+     */
+    @Test
+    @Config(shadows = [NoopMagnifier::class])
+    fun `a long press on the title does not open the opening floor panel`() {
+        setScreen(
+            PostDetailUiState(
+                title = "标题长按选中",
+                body = content("the opening post", author = "op", reactions = PostReactions()),
+                isSignedIn = true,
+            ),
+        )
+
+        composeRule.onNodeWithText("标题长按选中").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithText("选择并复制标题").assertCountEquals(0)
+        composeRule.onAllNodesWithText("引用这一楼").assertCountEquals(0)
+    }
+
     @Test
     fun `author lookups follow actually visible reply keys instead of the entire loaded thread`() {
         val seen = mutableListOf<Set<Long>>()

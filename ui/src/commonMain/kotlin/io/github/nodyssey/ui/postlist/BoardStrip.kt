@@ -103,7 +103,7 @@ import io.github.nodyssey.ui.common.LocalRestoredAndroidControls
 import io.github.nodyssey.ui.common.SortMenuItem
 import io.github.nodyssey.ui.common.boardFamilyColors
 import io.github.nodyssey.ui.common.boardFamilyOf
-import io.github.nodyssey.ui.common.longPressToEdit
+import io.github.nodyssey.ui.common.longPressAction
 import io.github.nodyssey.ui.resources.Res
 import io.github.nodyssey.ui.resources.action_hide_all_boards
 import io.github.nodyssey.ui.resources.action_show_all_boards
@@ -660,7 +660,7 @@ private fun ExpandedBoards(
      */
     val gestures =
         Modifier
-            .longPressToEdit(enabled = { !editingNow }) { enterEditing() }
+            .longPressAction(enabled = { !editingNow }) { enterEditing() }
             .then(
                 if (editing) {
                     Modifier.pointerInput(Unit) {
